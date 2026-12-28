@@ -31,8 +31,11 @@ add_executable(drloader
   src/shim_android.c
   src/shim_net.c
   src/window.c
+  src/menu.c
   src/text_input.c
   src/vulkan.c
+  src/driver_guard.c
+  src/driver_guard_asm.S
   src/vk_draw_size.c
   src/vk_astc.c
   src/vk_watch.c
