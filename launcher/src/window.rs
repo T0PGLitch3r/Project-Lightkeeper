@@ -94,6 +94,7 @@ extern "system" {
     fn SystemParametersInfoW(action: u32, w: u32, data: *mut c_void, how: u32) -> i32;
     fn GetDpiForSystem() -> u32;
     fn LoadCursorW(instance: Handle, name: *const u16) -> Handle;
+    fn LoadImageW(instance: Handle, name: *const u16, kind: u32, w: i32, h: i32, how: u32) -> Handle;
     fn FindWindowW(class: *const u16, title: *const u16) -> Handle;
     fn GetDC(window: Handle) -> Handle;
     fn ReleaseDC(window: Handle, dc: Handle) -> i32;
@@ -236,9 +237,16 @@ pub fn show(
             return Err(format!("The window could not be opened: {}", io::Error::last_os_error()));
         }
         DwmSetWindowAttribute(window, 33, &2, 4); // round corners, where Windows has them
-        let icon = icon();
-        SendMessageW(window, 0x80, 0, icon as isize); // WM_SETICON: small and big
-        SendMessageW(window, 0x80, 1, icon as isize);
+        let icons = [(49, 0), (11, 1)].map(|(size, kind)| {
+            // SM_CXSMICON and SM_CXICON: assets/lightkeeper.ico has a picture for each size
+            let size = GetSystemMetrics(size);
+            let icon = match LoadImageW(instance, 1 as *const u16, 1, size, size, 0) {
+                none if none.is_null() => icon(),
+                icon => icon,
+            };
+            SendMessageW(window, 0x80, kind, icon as isize); // WM_SETICON: small and big
+            icon
+        });
 
         let mut ui = Ui::new(settings.clone(), saves, game, checks, monitor(), system_is_spanish(), in_use);
         let info = PictureInfo { size: 40, w, h: -h, planes: 1, bits: 32, rest: [0; 6] };
@@ -317,12 +325,14 @@ pub fn show(
         };
         *settings = ui.settings.clone();
         DestroyWindow(window);
-        DestroyIcon(icon);
+        for icon in icons {
+            DestroyIcon(icon);
+        }
         Ok(play)
     }
 }
 
-/// The mark on a dark tile, for the task bar
+/// The mark on a dark tile, for the task bar, if the program was built without its icon
 fn icon() -> Handle {
     let mut c = Canvas::new(64, 64, 1.0);
     c.pixels().fill(0xFF0C_172C);
