@@ -1,13 +1,47 @@
 <p align="center"><img src="docs/images/banner.webp" alt="Lightkeeper" width="100%"></p>
 
-# Project Lightkeeper
+# Project Lightkeeper: Windows and Android
 
-A preservation project for **Destiny Rising** (NetEase, Android). The official servers shut down in
-February 2027; this project runs the game on Windows and replaces the online services with a local
-server emulator, so the game stays playable afterwards.
+Play your own copy of **Destiny: Rising** (NetEase, Android) offline: as a normal program on Windows, or on an Android phone. NetEase
+[closes the servers](docs/setup_windows.md) on 21 February 2027. Here a small server on your own computer or phone takes their place, so the game stays playable.
 
-**This repository contains no game files.** Everyone supplies their own legally obtained copy of the
-game (APK, OBB and data). Only our own code and documentation live here.
+| | |
+|---|---|
+| **This edition** | **T0PGLitch3r** (main author), **Claude** by Anthropic (co-author) |
+| **Built on** | [**Project Lightkeeper** by **KIexster** and contributors](https://github.com/KIexster/Project-Lightkeeper), who made the Windows loader, the server and the launcher |
+
+## This has no game files. Bring your own
+
+You need the game from **your own install**. Nothing of it is in this repository or in the releases, the programs do not download it, and nobody here can give it to you.
+Please do not ask for it or post links to it.
+
+**Copy yours before 21 February 2027.** New accounts are off since 20 December 2026 and the game has been taken out of the stores. When the servers close, it cannot download its files any more.
+
+## How to play
+
+| | |
+|---|---|
+| **Windows** | [`docs/setup_windows.md`](docs/setup_windows.md): copy your game out of MuMu Player with one click, press *Prepare* once, then *Play* |
+| **Android** | [`docs/setup_android.md`](docs/setup_android.md): set up Windows first, copy one folder to the phone, install the app |
+
+In short, for Windows:
+
+1. Let the game finish all its downloads in MuMu Player, then close MuMu.
+2. Download the Windows `.zip` from the [releases](../../releases) and extract it, with about 30 GB free.
+3. Double-click `Copy game from MuMu.bat`.
+4. Open `lightkeeper.exe`, press **Prepare** (about ten minutes, once), then **Play**.
+
+## What this edition adds
+
+- **Android:** an app that runs the game and the server on the phone itself, without root ([`android/`](android/README.md)). A first test version, made on a Pixel 10.
+- **A mod menu** on both: fly, noclip, teleport, field of view, speed of the world, God mode, all activities, no borders ([`docs/mod_menu.md`](docs/mod_menu.md)).
+- **A free store:** everything costs nothing, and no payment service is ever asked ([`docs/store.md`](docs/store.md)).
+- **The whole map** stays loaded when you are out of bounds.
+- **AMD:** a way around a driver fault that closed the game on Radeon RX 9000 cards ([`docs/driver_guard.md`](docs/driver_guard.md)).
+- **An easier start:** one click copies the game from MuMu, and another makes the folder for the phone.
+
+It is a modified version of the original, from 29 December 2026. Please do not report problems with this edition to KIexster's project.
+What follows is about both.
 
 ## How it works
 
@@ -42,6 +76,8 @@ Details, findings and decisions: [`docs/port.md`](docs/port.md) and [`docs/netwo
 | `launcher/` | `lightkeeper.exe` (Rust): options and saves in a window, then the server and the game together (`docs/launcher.md`) |
 | `server/drserver.py` | Local server emulator (HTTP/HTTPS with its own CA, patch files, login, gate logging) |
 | `tools/` | Copying your game out of MuMu Player (`mumudump.py`), listing the packs it lacks (`packs.py`), making the files that the emulator needs from it (`gamedata.py`); analysis scripts: disassembly helpers, dex strings, read-only memory search, Python code object dump, ETW/pktmon packet extraction, KCP session decoder |
+| `android/` | The Android app: `liblightkeeper.so`, Python for the server, the screens, and how to build them |
+| `setup/`, `*.bat` | Copying the game out of MuMu Player, and the folder for the phone |
 | `docs/` | Project notes |
 | `toolchain/env.ps1` | Puts the local toolchain on `PATH` |
 
@@ -89,7 +125,7 @@ the project rules, build/run/debug workflow and conventions, and it is what codi
 
 ## Ground rules
 
-- No game assets, binaries or keys are distributed.
+- No game assets, game binaries or keys are distributed.
 - The loader never connects to NetEase's servers, and the project does not touch the live service or
   its anti-cheat.
 - Captures, logs and dumps of a personal account stay private.
@@ -103,4 +139,4 @@ the same license.
 
 An additional permission allows combining the project with the game's own closed-source client. The license covers only
 our work: it gives no rights to Destiny Rising, its files or its trademarks, which belong to their respective owners.
-This project is not affiliated with NetEase or Bungie. Details: [`NOTICE.md`](NOTICE.md).
+This project is not affiliated with NetEase, Bungie or Anthropic. Details: [`NOTICE.md`](NOTICE.md).

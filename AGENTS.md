@@ -43,6 +43,8 @@ rewrite), and `server/drserver.py` emulates the online services locally.
 | `loader/run.ps1` | Builds (if needed) and runs the loader against `dump/` with `runtime/` as the writable layer |
 | `launcher/` | `lightkeeper.exe`, Rust without dependencies: a window with the options and the saves, then the emulator and the loader together (docs/launcher.md) |
 | `server/` | Local emulator. `drserver.py`: TLS with its own CA, HTTP routes (`route()`), patch files from the dump, login server. `gate.py`: the game server (UDP/KCP, handshake, RPC, session key) |
+| `android/` | The Android app (this edition): `app/native` the counterpart of `loader/src` for a real Android, `app/server` Python and `phone.py`, `app/java` the screens and the mod menu (android/README.md) |
+| `setup/` | The steps behind the two `.bat` files (docs/setup_windows.md, docs/setup_android.md) |
 | `tools/` | Python analysis scripts (disassembly, xrefs, dex strings, read-only memory search, Python code-object dump and disassembler with the rebuilt opcode table, the game's data tables, native Python method tables, embedded protobuf descriptors, ETW/pktmon packet extraction, KCP session decoder) |
 | `docs/` | Project notes. Update them with every finding |
 
@@ -105,6 +107,12 @@ first frame with no aborts) and one run with the emulator.
 - **Network code:** keep the policy in `shim_net.c` intact: nothing leaves loopback. New protocol
   work happens in the emulator; the loader only redirects.
 - Prefer small, focused commits with clear messages. Do not commit generated output.
+
+## This edition
+
+T0PGLitch3r's edition of the project. The mod menu is `server/mods.py`, `server/client/` and `loader/src/menu.c` (docs/mod_menu.md): after a change to `server/client/mods.py`, make
+`mods.json` with `py -3.11 tools/clientmods.py`. The store is `server/store.py`. The Android app uses `server/` as it is, so a change there has to work with both; what differs is
+set in `android/app/server/phone.py`. `*.keystore` (the key of the app) and `build/` never go into the repository. The lists of free and reserved work below are KIexster's, for the original.
 
 ## Working in parallel: what is free and what is reserved
 

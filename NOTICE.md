@@ -3,6 +3,10 @@
 Project Lightkeeper: Destiny Rising PC loader and server emulator
 Copyright (C) 2026 KIexster, LilBigJP, Broadcastsage and the other contributors listed in the git history
 
+This is a modified version, first published on 29 December 2026: the Android app, the mod menu, the store, the driver guard and the setup steps
+Copyright (C) 2026 T0PGLitch3r, written together with Claude (Anthropic)
+The original is <https://github.com/KIexster/Project-Lightkeeper>.
+
 This program is free software: you can redistribute it and/or modify it under the terms of version 3 of the
 GNU Affero General Public License as published by the Free Software Foundation, with the additional permission below.
 
@@ -47,6 +51,12 @@ This permission is only about the code of this project. It gives no right to cop
   part of CPython 3.14 in `python/`, with its license in `python/LICENSE.txt`; it is not in this repository.
 - **Jost**: the word "PROJECT" in `loader/assets/title_logo.png` is set in this font, <https://github.com/indestructible-type/Jost>.
   Copyright 2020 The Jost Project Authors. SIL Open Font License 1.1; the font itself is not in this repository.
+
+- **In the Android app:** Python 3.14 (Python Software Foundation License), OpenSSL 3.5 (Apache License 2.0) and zstd 1.5 (BSD) in `liblkserver.so` and
+  `python.zip`, built from their unchanged sources by `android/python`; `android/app/native/bcdec.h` by Sergii "iOrange" Kudlai (MIT or public domain, see the
+  end of that file). Their full texts are in `android/app/licences` and in the app. `android/toolchain/jni.h` is from the Android Open Source Project
+  (Apache License 2.0).
+- **In the Windows release:** Python 3.14, from [python-build-standalone](https://github.com/astral-sh/python-build-standalone), with its `LICENSE.txt` in the folder `python`.
 
 ## What this license does not cover
 
