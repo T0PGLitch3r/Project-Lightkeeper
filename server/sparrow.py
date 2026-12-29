@@ -8,6 +8,7 @@ import time
 
 import combat
 import gate
+import mods
 
 FIRST = {"vehicleHP": 1500, "maxIdleTime": 10.0, "damage": 100.0, "harmMulti": 20.0, "harmRange": 2.0}  # those of v1020, without the table
 GETS_OFF, SPEEDS_UP, SLOWS_DOWN = 98, 107, 108  # UConst.StateCmdType: EXIT_DRIVER_MODE, ENTER_ and EXIT_DRIVER_SPEED_MODE
@@ -75,9 +76,17 @@ class Sparrow:
         """Whether one may call it here, as in the client (UIUtils.CheckDungeonCanCallVehicle). Without the tables we do not know."""
         place = combat.table("SpaceData").get(str(self.session.spaceno))
         dungeon = combat.table("DungeonData").get(str(self.session.dungeon), {}) if self.session.dungeon else {}
+        if self.social():
+            return True
         if dungeon.get("clientCanVehicle"):  # where its map has an area for that, such as the way to The Pit: the client knows it (VehiclePermitFlag)
             return True
         return dungeon.get("vehicle") != 1 and (place is None or bool(place.get("enableCallVehicle")))
+
+    def social(self):
+        """Whether he is in a place without weapons, such as Haven, and wants to ride there all the same (the mod menu). Not in a mission: its steps
+        may need him on his feet."""
+        place = combat.table("SpaceData").get(str(self.session.spaceno), {})
+        return bool(mods.STATE["ride"] and place.get("NonCombatArea") and not self.session.dungeon)
 
     def call(self, data):
         """He calls it. As soon as it is there, the client gets on by itself (isFirstBorn)."""

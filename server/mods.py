@@ -24,12 +24,12 @@ NAMES, FRESH_NAMES = os.path.join(RUNTIME, "mod_names.json"), os.path.join(RUNTI
 TURN_BACK = "ClientOfflineLogic_landmineByVolumeMap"  # the areas out of bounds of a place (gate.PLACE_MAPS)
 HAVEN = 100101
 SWITCHES = "fly", "noclip", "fovon", "skate", "god", "ammo", "noturn"
-START = {**dict.fromkeys(SWITCHES, 0), "flyspeed": 18.0, "speed": 1.0, "fov": 95.0, "size": 1.0, "skatespeed": 24.0, "hud": 1, "whole": 1, "free": 1,
+START = {**dict.fromkeys(SWITCHES, 0), "flyspeed": 18.0, "speed": 1.0, "fov": 95.0, "size": 1.0, "skatespeed": 24.0, "hud": 1, "whole": 1, "free": 1, "ride": 1,
          "forget": 0, "lift": 0, "fast": 0}  # the last two: buttons that a phone has for flying, up (1), down (-1) and faster
 CLIENTS = "fly", "noclip", "flyspeed", "speed", "fovon", "fov", "size", "skate", "skatespeed", "noturn", "whole", "lift", "fast", "free"  # up to the client
 TOUCH = False  # a phone (phone.py of the Android version): no keys to speak of
 ROOM = {}  # and there: kB of memory that stay free while the map loads (spare), and below which parts of it go again (least)
-KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free"  # and these stay after a restart
+KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free", "ride"  # and these stay after a restart
 LOADED = os.path.join(RUNTIME, "sdcard", "lightkeeper_world.json")  # what the client tells about the map (client/mods.py, report)
 SLOW = 0.3
 DEEP = 120.0  # so far below the ground of a mission he may go out of bounds
@@ -230,7 +230,7 @@ class Mods:
             self.sent = self.send(client()["mod"])
             self.heard = {}
         if self.sent:
-            wanted = {**{name: STATE[name] for name in CLIENTS}, "apart": self.scripted(), **ROOM}
+            wanted = {**{name: STATE[name] for name in CLIENTS}, "apart": self.scripted(), "ride": int(self.session.sparrow.social()), **ROOM}
             if self.heard != wanted:
                 self.heard = wanted
                 self.say(**wanted)
@@ -383,7 +383,7 @@ class Mods:
             return self.key(name[4:])
         if name in STATE and not press:
             number = float(value)
-            STATE[name] = number if name not in (*SWITCHES, "hud", "whole", "free", "forget") else int(number)
+            STATE[name] = number if name not in (*SWITCHES, "hud", "whole", "free", "ride", "forget") else int(number)
             if name in ("fly", "noclip"):
                 STATE["lift"] = 0
                 if STATE[name]:
@@ -417,6 +417,8 @@ class Mods:
             self.say(do=["hop", 10, 0.5] if name == "ahead" else ["hop", 0, 10])
         elif name == "haven":
             self.visit(HAVEN)
+        elif name == "sparrow":
+            self.sparrow()
         elif name == "skip" and self.session.beginner:
             self.skip()
         elif what == "spot" and int(rest) < len(SPOTS):
@@ -437,6 +439,17 @@ class Mods:
         elif what == "sword":
             self.arm(int(rest))
         return None
+
+    def sparrow(self):
+        """One stands in front of him, and he gets on by himself; or he gets off."""
+        s = self.session
+        if s.race.data:
+            return tell("Not in a race")
+        if s.sparrow.ridden:
+            return s.sparrow.get_off()
+        if s.combat.dead or not s.settled or not s.position or not s.sparrow.allowed():
+            return tell("No Sparrow here")
+        return s.sparrow.lend()
 
     def save(self):
         spot = self.spot()
@@ -519,6 +532,9 @@ class Mods:
         add("head", "Sword skating")
         switch("skate", "Sword skate", "Swing a sword, then jump. Repeat for more speed")
         add("slider", "skatespeed", "Skate speed", STATE["skatespeed"], 8, 60, 1, " m/s")
+        add("head", "Sparrow")
+        switch("ride", "Sparrow in social spaces", "Call and ride it in Haven, as you do elsewhere")
+        add("button", "sparrow", "Get off" if s.sparrow.ridden else "Call my Sparrow", "")
         add("head", "Borders")
         switch("noturn", "No Turn Back areas", "Go out of bounds without the countdown or the trip back")
         switch("whole", "Whole map always loaded", keys("Nothing disappears when you are out of bounds", "For out of bounds, as far as the memory goes"))

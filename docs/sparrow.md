@@ -16,6 +16,12 @@ one (`v1020`, or that of `DressData.vehicleID` for what he has chosen, `Dress_dr
 Where it is allowed: `SpaceData.enableCallVehicle` of the place has to be set, and `DungeonData.vehicle` of the dungeon must not be 1
 (`UIUtils.CheckDungeonCanCallVehicle`). The server goes by the same rule (`Sparrow.allowed`) and writes a line into the log when it says no.
 If the place is missing from the table, the server still checks the dungeon. A missing place alone does not prevent a summon.
+The mod menu has *Sparrow in social spaces* (on unless the player switches it off): then he can also call it in the places of `SpaceData.NonCombatArea`, such as
+Haven, the tavern and the campfires, but not in a mission there (`Sparrow.social`). In the client two things are in the way, and `ride` in
+`server/client/mods.py` takes both away. On arriving the client puts `ForbidCallVehicleReason.SPACE_DUNGEON` into `PlayerVehicleComponent._forbidCallVehicleKeys`,
+which hides the Sparrow on the stick and in the Ghost menu. And `CommonFunction.SummonVehicle`, for the key and the Ghost menu, does nothing while
+`Space.IsInNonCombatArea()`. The stick of Haven (`NoCombatMoveUI`) is the one of the other places, with a different dead zone.
+
 A Sparrow that a mission lends, and those of the races, do not depend on it. Inside a place the client also knows areas that forbid the Sparrow or
 allow it (`LandmineByVolume.canSummonVehicle`, `VehicleAllowVolumeEffectSingleton`). None of our tables has that column, so the server does
 not look at them. It lets him where `DungeonData.clientCanVehicle` is 1, such as in The Pit: there the client asks only inside such an area (at the start:

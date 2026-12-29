@@ -28,11 +28,11 @@ def _install():
             pass
     KEY, TOP = "lk_menu", 99
     want = {"fly": 0, "noclip": 0, "flyspeed": 18.0, "speed": 1.0, "fovon": 0, "fov": 95.0, "size": 1.0, "skate": 0, "skatespeed": 24.0,
-            "noturn": 0, "whole": 0, "apart": [], "lift": 0, "fast": 0, "free": 0, "spare": 0, "least": 0}
+            "noturn": 0, "whole": 0, "apart": [], "lift": 0, "fast": 0, "free": 0, "ride": 0, "spare": 0, "least": 0}
     mem = {"player": None, "flying": False, "fov": False, "speed": False, "size": 1.0, "slow": 0.0, "errors": 0, "swing": 0.0, "glide": None,
            "ground": 0.0, "open": False, "over": False,
            "visit": None, "full": False, "held": {}, "leaving": {}, "left": {}, "spots": {}, "swap": 0.0, "tidied": 0.0, "skipped": set(), "world": 0.0, "checked": 0.0, "told": None, "frame": 0.0, "last": 0.0,
-           "shop": None, "free": None, "swapped": []}
+           "shop": None, "free": None, "swapped": [], "ride": None, "keys": None}
     want.update(before)
     V = MType.Vector3
 
@@ -118,6 +118,43 @@ def _install():
             if to.length > 74.0:
                 to.length = 74.0  # CharCtrl.MaxLinearVel
             c.SetLinearVel(to)
+
+    # ---- the Sparrow in social spaces ----
+    # Two things are in the way there. On arriving the client notes that the place has no Sparrow (UIUtils.CheckDungeonCanCallVehicle), which hides it on
+    # the stick and in the Ghost menu. And the key and the Ghost menu do nothing in a place without weapons (CommonFunction.SummonVehicle).
+    def ride(p):
+        if not want["ride"] and mem["ride"] is None and mem["keys"] is None:
+            return
+        from Core.Input.InputCommonFunction import CommonFunction
+        from Universal.UPublic.UConst import ForbidCallVehicleReason as Why
+        space, calls, keys = G.Space, p.Vehicle, CommonFunction.Instance()
+        on = bool(want["ride"] and space is not None and space.IsInNonCombatArea() and not G.Controller.IsTeleporting())
+        if on:
+            if calls.CheckReasonInForbidCallVehicle(Why.SPACE_DUNGEON):
+                calls.SetCallVehicleEnabled(True, Why.SPACE_DUNGEON)
+                mem["ride"] = space.spaceid
+        elif mem["ride"] is not None:
+            if space is not None and space.spaceid == mem["ride"]:  # elsewhere the client has looked again by itself
+                calls.SetCallVehicleEnabled(False, Why.SPACE_DUNGEON)
+            mem["ride"] = None
+        if mem["keys"] is not None and (not on or mem["keys"] is not keys):
+            mem["keys"].__dict__.pop("SummonVehicle", None)
+            mem["keys"] = None
+        if on and mem["keys"] is None:
+            summon = type(keys).SummonVehicle
+
+            def armed():
+                """The client's own way to call it, which hears for this moment that weapons are allowed."""
+                here = G.Space
+                if here is None or not here._isInNonCombatArea:
+                    return summon(keys)
+                here._isInNonCombatArea = False
+                try:
+                    return summon(keys)
+                finally:
+                    here._isInNonCombatArea = True
+            keys.SummonVehicle = armed
+            mem["keys"] = keys
 
     # ---- the world and the view ----
     def clock():
@@ -643,7 +680,7 @@ def _install():
         if now > mem["slow"]:
             mem["slow"] = now + 0.1
             for what, how in (("speed", clock), ("view", lambda: view(p)), ("borders", lambda: borders(p)),
-                              ("whole", lambda: scenery(p, now)), ("store", lambda: store(p))):
+                              ("whole", lambda: scenery(p, now)), ("store", lambda: store(p)), ("ride", lambda: ride(p))):
                 try:
                     how()
                 except BaseException:  # noqa: BLE001
@@ -651,11 +688,11 @@ def _install():
 
     def stop():
         """Everything as it was."""
-        want.update(fly=0, noclip=0, speed=1.0, fovon=0, size=1.0, skate=0, noturn=0, whole=0, free=0)
+        want.update(fly=0, noclip=0, speed=1.0, fovon=0, size=1.0, skate=0, noturn=0, whole=0, free=0, ride=0)
         p = G.Player
         if p is not None:
             for how in (lambda: fly(p, 0.0), clock, lambda: view(p), lambda: grow(p), lambda: glide(p, time.time()), lambda: borders(p),
-                        lambda: scenery(p, time.time()), lambda: store(p)):
+                        lambda: scenery(p, time.time()), lambda: store(p), lambda: ride(p)):
                 try:
                     how()
                 except BaseException:  # noqa: BLE001

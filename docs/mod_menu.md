@@ -6,7 +6,7 @@ For playing alone, against the server on your own computer or phone.
 
 | Page | What is there |
 |---|---|
-| Move | Fly, noclip, sword skating, no *Turn Back* areas, the whole map always loaded, your position |
+| Move | Fly, noclip, sword skating, your Sparrow in social spaces ([`sparrow.md`](sparrow.md)), no *Turn Back* areas, the whole map always loaded, your position |
 | View | Your size, field of view, speed of the world |
 | Cheats | God mode, infinite ammo, a free store ([`store.md`](store.md)), swords |
 | Teleport | Saved spots, the next goal of a mission, the places of the map you are on |
@@ -28,7 +28,7 @@ While it is closed (Windows): **F2** fly, **F3** noclip, **F4** God mode, **F5**
 **F8** own field of view, **F9** everything back to normal. Flying: WASD, Space up, Ctrl down, Shift faster.
 
 Trips, activities and swords do not work in the first story mission. Finish it, or press *Skip the first mission* on the page Teleport. Saved spots, the
-sliders, the whole map and the free store stay after a restart (`runtime/mod_menu.json`). Everything else is off again.
+sliders, the whole map, the Sparrow in social spaces and the free store stay after a restart (`runtime/mod_menu.json`). Everything else is off again.
 
 ## How it works
 
