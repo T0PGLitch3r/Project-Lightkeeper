@@ -1,4 +1,4 @@
-// The mod menu: a layered window over that of the game, opened with F1 or Insert. The server says what is in it, as lines of text
+// The mod menu: a layered window over that of the game, opened with F1 or Insert, or LB+R3 (L1+R3) of a controller. The server says what is in it, as lines of text
 // (GET /mods, server/mods.py), and hears what the player changes (GET /mods?set=ID&v=VALUE). A second, see-through window shows the
 // position while the menu is closed. Both belong to the thread of the game's window, and never take the focus from it.
 //
@@ -11,6 +11,7 @@
 //   hud|Text                          what is shown while the menu is closed
 //   say|number|Text                   a short message, once for each number
 #include "menu.h"
+#include "menu_vk.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,10 @@ int net_local_http_get(const char *url, char **body, size_t *len);
 #define OPEN_KEY VK_F1
 #define OPEN_KEY2 VK_INSERT
 #define WM_MODEL (WM_APP + 1)
+#define WM_PAD (WM_APP + 2)
+bool g_menu_in_picture;
+static int g_pad;  // who used the menu last: 0 keys or mouse, 1 a controller of Xbox, 2 one of PlayStation
+static bool g_hud_on;
 
 // ---- GDI+, by its flat interface ----
 typedef struct { float x, y, w, h; } rectf;
@@ -50,6 +55,7 @@ static bool gdip(void) {
     GdipSetStringFormatFlags(g_format, 0x1000 | 0x800); GdipSetStringFormatTrimming(g_format, 3); GdipSetStringFormatLineAlign(g_format, 1);
     const wchar_t *names[2][3] = { { L"Segoe UI", L"Arial", L"Liberation Sans" }, { L"Segoe UI Semibold", L"Arial", L"Liberation Sans" } };
     for (int k = 0; k < 2; k++) for (int i = 0; i < 3 && !g_family[k]; i++) if (GdipCreateFontFamilyFromName(names[k][i], NULL, &g_family[k])) g_family[k] = NULL;
+    if (!g_family[0] || !g_family[1]) LOGW("menu: none of its fonts is there, so it has no text");
     return true;
 }
 
@@ -292,7 +298,8 @@ static void draw_menu(void) {
     GdipResetClip(g_g);
     fill((rectf){ 1, v.y + v.h, w - 2, 1 }, BORDER);
     if (GetTickCount64() < g_toast_until) text(g_toast, (rectf){ SIDE, h - FOOT, w - 2 * SIDE, FOOT }, 12.5f, true, 0xFFFFD27A, 1);
-    else text(L"F1 close   \x2022   Tab next page   \x2022   Arrows and Enter, or the mouse", (rectf){ SIDE, h - FOOT, w - 2 * SIDE, FOOT }, 11.5f, false, MUTED, 1);
+    else text(g_pad == 2 ? L"L1+R3 close   \x2022   L1 R1 page   \x2022   D-pad and Cross   \x2022   L2 R2 scroll" :
+              g_pad ? L"LB+R3 close   \x2022   LB RB page   \x2022   D-pad and A   \x2022   LT RT scroll" : L"F1 close   \x2022   Tab next page   \x2022   Arrows and Enter, or the mouse", (rectf){ SIDE, h - FOOT, w - 2 * SIDE, FOOT }, 11.5f, false, MUTED, 1);
 }
 static void draw_hud(void) {
     round_((rectf){ 0, 0, g_w / g_s, g_h / g_s }, 6, 0xA805080F, 0);
@@ -311,13 +318,19 @@ static void show(HWND to, int x, int y, int w, int h, void (*draw)(void)) {
         GdipCreateBitmapFromScan0(w, h, w * 4, 0xE200B, bits, &image);
         GdipGetImageGraphicsContext(image, &g_g);
         GdipSetSmoothingMode(g_g, 4); GdipSetTextRenderingHint(g_g, 4);
-        GdipGraphicsClear(g_g, 0);
+        GdipGraphicsClear(g_g, g_menu_in_picture ? 0xFF05080F : 0);  // there it covers what is under it
         draw();
         GdipDeleteGraphics(g_g); GdipDisposeImage(image);
-        POINT at = { x, y }, from = { 0, 0 };
-        SIZE size = { w, h };
-        BLENDFUNCTION f = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-        UpdateLayeredWindow(to, screen, &at, &size, dc, &from, 0, &f, ULW_ALPHA);
+        if (g_menu_in_picture) {
+            POINT o = { 0, 0 };
+            ClientToScreen(g_game, &o);
+            menu_picture(to == g_hud, x - o.x, y - o.y, w, h, bits);
+        } else {
+            POINT at = { x, y }, from = { 0, 0 };
+            SIZE size = { w, h };
+            BLENDFUNCTION f = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+            UpdateLayeredWindow(to, screen, &at, &size, dc, &from, 0, &f, ULW_ALPHA);
+        }
         SelectObject(dc, old); DeleteObject(bm);
     }
     DeleteDC(dc); ReleaseDC(NULL, screen);
@@ -350,10 +363,16 @@ static void redraw(void) {
     }
     bool hud = !g_open && g_model && g_model->hud[0] && !IsIconic(g_game);
     if (hud) show(g_hud, o.x + (int)(12 * g_s), o.y + c.bottom - (int)(42 * g_s), (int)min(c.right - 24, (8 * wcslen(g_model->hud) + 20) * g_s), (int)(28 * g_s), draw_hud);
+    g_hud_on = hud;
+    if (g_menu_in_picture) {
+        if (!g_open) menu_picture(0, 0, 0, 0, 0, NULL);
+        if (!hud) menu_picture(1, 0, 0, 0, 0, NULL);
+        return;
+    }
     ShowWindow(g_menu, g_open ? SW_SHOWNOACTIVATE : SW_HIDE);
     ShowWindow(g_hud, hud ? SW_SHOWNOACTIVATE : SW_HIDE);
 }
-void menu_follow(void) { if (g_menu && (g_open || IsWindowVisible(g_hud))) redraw(); }
+void menu_follow(void) { if (g_menu && (g_open || g_hud_on)) redraw(); }
 bool menu_is_open(void) { return g_open != 0; }
 
 // ---- the player ----
@@ -423,16 +442,32 @@ static void take(model *m) {  // from the server: the player stays where he is i
     if (g_page >= m->pages) g_page = 0;
     if (g_said >= 0 && m->said != g_said && m->say[0]) { wcscpy(g_toast, m->say); g_toast_until = now + 4000; }
     g_said = m->said;
-    if (g_open) { POINT p; GetCursorPos(&p); ScreenToClient(g_menu, &p); g_hover = row_at(p.x / g_s, p.y / g_s); redraw(); }
+    if (g_open && g_menu_in_picture) redraw();  // no mouse there
+    else if (g_open) { POINT p; GetCursorPos(&p); ScreenToClient(g_menu, &p); g_hover = row_at(p.x / g_s, p.y / g_s); redraw(); }
     else if (hud) redraw();
 }
+
+static void key(unsigned vk, bool repeat);
+static void pad(int what, bool playstation) {
+    static const unsigned char keys[] = { [PAD_UP] = VK_UP, [PAD_DOWN] = VK_DOWN, [PAD_LEFT] = VK_LEFT, [PAD_RIGHT] = VK_RIGHT, [PAD_USE] = VK_RETURN, [PAD_BACK] = VK_ESCAPE, [PAD_PAGE_UP] = VK_PRIOR, [PAD_PAGE_DOWN] = VK_NEXT };
+    g_pad = playstation ? 2 : 1;
+    if (what == PAD_MENU) open_menu(!g_open);
+    else if (!g_open) return;
+    else if (what == PAD_LAST_PAGE || what == PAD_NEXT_PAGE) turn(g_page + (what == PAD_NEXT_PAGE ? 1 : -1));
+    else key(keys[what], false);
+    if (g_open && g_focus < 0) step_focus(1);  // there is no mouse to point with
+    if (g_open) redraw();
+}
+void menu_pad(int what, bool playstation) { if (g_menu) PostMessageW(g_menu, WM_PAD, (WPARAM)what, playstation); }
 
 static LRESULT CALLBACK menu_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     float x = (short)LOWORD(lp) / g_s, y = (short)HIWORD(lp) / g_s;
     switch (msg) {
     case WM_MODEL: take((model *)lp); return 0;
+    case WM_PAD: pad((int)wp, lp != 0); return 0;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
+        g_pad = 0;
         SetCapture(h);
         if (y < TOP) {
             if (x > g_w / g_s - 48) { open_menu(false); return 0; }
@@ -480,6 +515,7 @@ bool menu_message(HWND game, UINT msg, WPARAM wp, LPARAM lp, LRESULT *res) {
     *res = 0;
     if (!g_menu) return false;
     bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN, repeat = lp & (1 << 30);
+    if (down) g_pad = 0;
     if ((down || msg == WM_KEYUP) && (wp == OPEN_KEY || wp == OPEN_KEY2)) { if (down && !repeat) open_menu(!g_open); return true; }
     if (!g_open && down && !repeat && wp >= VK_F2 && wp <= VK_F9) {  // the server says what these do
         char id[8];

@@ -2,7 +2,7 @@
 
 For playing alone, against the server on your own computer or phone.
 
-**Windows:** F1 or Insert opens and closes it. Use the mouse, or Tab, the arrows and Enter. **Android:** the button with the gold star.
+**Windows:** F1 or Insert opens and closes it. Use the mouse, or Tab, the arrows and Enter. **Controller** (Windows and PS5): see below. **Android:** the button with the gold star.
 
 | Page | What is there |
 |---|---|
@@ -12,6 +12,17 @@ For playing alone, against the server on your own computer or phone.
 | Teleport | Saved spots, the next goal of a mission, the places of the map you are on |
 | Places | All maps, with a search |
 | Activities | Missions, strikes, raids and the rest, with a search |
+
+| Controller | Xbox | PlayStation |
+|---|---|---|
+| Open and close | **LB + R3** (press the right stick in) | **L1 + R3** |
+| Up and down, change a slider | D-pad or left stick | D-pad or left stick |
+| Choose | A | Cross |
+| Other page | LB, RB | L1, R1 |
+| Scroll | LT, RT | L2, R2 |
+| Close | B | Circle |
+
+While it is open, the game sees nothing of the controller. Searching needs a keyboard.
 
 While it is closed (Windows): **F2** fly, **F3** noclip, **F4** God mode, **F5** save this spot, **F6** go to the last saved spot, **F7** slow motion,
 **F8** own field of view, **F9** everything back to normal. Flying: WASD, Space up, Ctrl down, Shift faster.
@@ -25,7 +36,7 @@ sliders, the whole map and the free store stay after a restart (`runtime/mod_men
 - `server/client/mods.py` is the half inside the client: flight, camera, clock, borders, the map, the prices of the store. The server sends it when the player is in a place. The client
   does not compile text, so `py -3.11 tools/clientmods.py` makes `mods.json` of it, and `server/clientcode.py` changes that into the game's own numbers for the instructions
   with `runtime/opmap.json`, which the player's own copy of the game gives. Nothing of the game is changed on the disk.
-- `loader/src/menu.c` draws it on Windows (a layered window over that of the game), and `Overlay.java` and `MenuView.java` on Android. Both ask `GET http://drloader.local/mods`.
+- `loader/src/menu.c` draws it on Windows (a layered window over that of the game; with `--menu-in-picture`, and always with `--embedded-server`, into the picture of the game: `menu_vk.c`), and `Overlay.java` and `MenuView.java` on Android. Both ask `GET http://drloader.local/mods`.
 
 ### The whole map
 

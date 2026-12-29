@@ -56,6 +56,17 @@ its bit was in the axis mask when the controller connected.
 
 Stick values under 0.03 count as 0; there is no other dead zone here.
 
+## Controllers of PlayStation
+
+XInput does not know them, unless Steam, DS4Windows or Playden make one of Xbox of them. While XInput has no controller at all, `loader/src/sony_pad.c` reads a DualSense
+(also Edge) or DualShock 4 itself, by USB or Bluetooth, as the pad in slot 0: Cross is A, Circle B, Square X, Triangle Y, Create Back, Options Start. The game shows the
+buttons of Xbox, and it does not rumble. The reports are checked with made-up ones only (`loader/tests/pad_menu_test.c`), not yet with a real controller.
+
+## The mod menu
+
+LB+R3 (L1+R3) opens and closes it (`pad_menu` in `input.c`). While it is open, and for buttons that are still held when it closes, the game sees nothing pressed. L1 turns
+the page when it is let go, as it may be the start of the combination. L3+R3 is not used: Playden has its own menu there.
+
 ## Testing without a controller
 
 `--pad "SEC,BUTTON"` (repeatable) connects a synthetic controller in slot 0 and presses `BUTTON` at

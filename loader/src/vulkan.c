@@ -28,6 +28,7 @@ void window_client_size(int *w, int *h);  // that of the window: another one wit
 void window_picture(int cw, int ch, int *x, int *y, int *w, int *h);
 #include "vk_draw_size.h"
 #include "own_body.h"
+#include "menu_vk.h"
 #include "driver_guard.h"
 
 static HMODULE g_vk;
@@ -223,7 +224,7 @@ static SYSV VkResult vk_CreateDevice(VkPhysicalDevice pd, const VkDeviceCreateIn
     guard_device(pd, inst, p_gipa);
     own_body_features(pd, inst, p_gipa, &c);
     VkResult r = real(pd, fsr3_game_features(pd, inst, p_gipa, &c), NULL, out);
-    if (r == VK_SUCCESS) { g_pd = pd; g_dev = *out; vk_astc_device(pd, *out, inst, p_gipa, p_gdpa); draw_size_device(pd, *out, inst, p_gipa, p_gdpa); frame_dump_device(pd, *out, inst, p_gipa, p_gdpa); fsr3_game_device(pd, *out, inst, p_gipa, p_gdpa); frame_gen_device(pd, *out, inst, p_gipa, p_gdpa); own_body_device(pd, *out, inst, p_gipa, p_gdpa); }
+    if (r == VK_SUCCESS) { g_pd = pd; g_dev = *out; vk_astc_device(pd, *out, inst, p_gipa, p_gdpa); draw_size_device(pd, *out, inst, p_gipa, p_gdpa); frame_dump_device(pd, *out, inst, p_gipa, p_gdpa); fsr3_game_device(pd, *out, inst, p_gipa, p_gdpa); frame_gen_device(pd, *out, inst, p_gipa, p_gdpa); own_body_device(pd, *out, inst, p_gipa, p_gdpa); menu_vk_device(pd, *out, inst, p_gipa, p_gdpa); }
     // Drivers and implicit layers may install their own first-chance exception handlers; put ours
     // back in front so crashes in game code are still reported.
     void crash_install(void);
@@ -308,6 +309,7 @@ static SYSV VkResult vk_CreateSwapchainKHR(VkDevice dev, const VkSwapchainCreate
     VkExtent2D draw = { (uint32_t)gw, (uint32_t)gh };
     bool other_size = draw.width != c.imageExtent.width || draw.height != c.imageExtent.height;
     if (other_size || g_frame_generation) c.imageUsage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    menu_vk_wants(&c);
     // Android pre-rotation / inherited alpha have no meaning on a desktop window
     c.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     if (c.compositeAlpha != VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) c.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
@@ -330,6 +332,7 @@ static SYSV VkResult vk_CreateSwapchainKHR(VkDevice dev, const VkSwapchainCreate
         gi(dev, *out, &g_sc.n, g_sc.img);
         const VkImage *ours = draw_size_images(*out, &g_sc.n);
         if (ours) memcpy(g_sc.img, ours, g_sc.n * sizeof *ours);
+        menu_vk_swapchain(&c, *out);
         frame_gen_swapchain(&c, *out, g_sc.ext, place, g_sc.img, g_sc.n);
     }
     return r;
@@ -345,6 +348,7 @@ static SYSV VkResult vk_GetSwapchainImagesKHR(VkDevice dev, VkSwapchainKHR sc, u
 }
 static SYSV void vk_DestroySwapchainKHR(VkDevice dev, VkSwapchainKHR sc, const VkAllocationCallbacks *a) {
     frame_gen_swapchain_gone(sc);
+    menu_vk_swapchain_gone(sc);
     draw_size_destroy(sc);
     if (sc && sc == g_sc.sc) g_sc.sc = VK_NULL_HANDLE;
     ((PFN_vkDestroySwapchainKHR)p_gdpa(dev, "vkDestroySwapchainKHR"))(dev, sc, NULL);
@@ -537,7 +541,7 @@ static SYSV VkResult vk_QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
     VkPresentInfoKHR shown, waiting;
     VkResult r = VK_SUCCESS;
     if (captured) frame_gen_hitch();
-    frame_gen_did did = stale ? FRAME_GEN_NONE : frame_gen_present(q, family, pi, &waiting, &r);
+    frame_gen_did did = stale || menu_vk_seen() ? FRAME_GEN_NONE : frame_gen_present(q, family, pi, &waiting, &r);
     if (did == FRAME_GEN_WAIT) pi = &waiting;
     VkImage made, scene;
     VkExtent2D size;
@@ -549,7 +553,10 @@ static SYSV VkResult vk_QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *pi) {
     if (did != FRAME_GEN_DONE) {
         bool copied = draw_size_present(q, family, pi, &shown);
         int64_t t = g_frame_generation ? perf_now() : 0;
-        r = real(q, copied ? &shown : pi);
+        VkPresentInfoKHR with_menu;
+        if (copied) pi = &shown;
+        if (menu_vk_present(q, family, pi, &with_menu)) pi = &with_menu;
+        r = real(q, pi);
         if (t) waited(t);
     }
     if (g_perf) { perf_frame(); vk_watch_frame(); }

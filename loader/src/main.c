@@ -27,6 +27,7 @@ static void usage(void) {
             "         [--width W] [--height H] [--draw-size WxH] [--fullscreen | --hidden] [--touch-keys | --mouse] [--perf] [--walk FROM,TO] [--no-prefetch]\n"
             "         [--upscale MODE] [--upscale-next MODE (repeatable)] [--sharpen] [--render-option NAME=VALUE (repeatable)] [--frame-generation] [--dump-frame SEC] [lib.so ...]\n"
             "         [--embedded-server PROJECT_ROOT --server PORT] (optional bundled Python host)\n"
+            "         [--menu-in-picture] (the mod menu in the picture of the game, as with --embedded-server)\n"
             "  default libraries: libNgSocialNet.so libGame.so (dependencies first)\n");
 }
 
@@ -94,7 +95,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--driver-guard")) { extern bool g_guard_any; g_guard_any = true; }
         else if (!strcmp(argv[i], "--amd-llpc")) { extern bool g_guard_llpc; g_guard_llpc = true; }
         else if (!strcmp(argv[i], "--trace-vk")) { extern unsigned char g_vk_trace; g_vk_trace = 1; }
-        else if (!strcmp(argv[i], "--embedded-server") && i + 1 < argc) embedded_root = argv[++i];
+        else if (!strcmp(argv[i], "--embedded-server") && i + 1 < argc) { extern bool g_menu_in_picture; embedded_root = argv[++i]; g_menu_in_picture = true; }  // a console
+        else if (!strcmp(argv[i], "--menu-in-picture")) { extern bool g_menu_in_picture; g_menu_in_picture = true; }
         else if (!strcmp(argv[i], "--server") && i + 1 < argc) { extern int g_net_server_port; g_net_server_port = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--test-audio")) { int audio_selftest(void); return audio_selftest(); }
         else if (!strcmp(argv[i], "--pad")) {

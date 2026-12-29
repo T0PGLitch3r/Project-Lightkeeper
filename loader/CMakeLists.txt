@@ -33,6 +33,7 @@ add_executable(drloader
   src/shim_net.c
   src/window.c
   src/menu.c
+  src/menu_vk.c
   src/text_input.c
   src/vulkan.c
   src/driver_guard.c
@@ -59,6 +60,7 @@ add_executable(drloader
   src/android_app.c
   src/input.c
   src/gamepad.c
+  src/sony_pad.c
   src/sdk.c
   src/gate_key.c
   src/audio_sl.c
@@ -101,6 +103,20 @@ add_executable(driver_guard_test EXCLUDE_FROM_ALL tests/driver_guard_test.c ${TE
 foreach(PROPERTY COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LIBRARIES)
   get_target_property(VALUE drloader ${PROPERTY})
   set_target_properties(driver_guard_test PROPERTIES ${PROPERTY} "${VALUE}")
+endforeach()
+
+# A controller in the mod menu, and the menu in the picture of the game: cmake --build build/loader --target pad_menu_test menu_vk_test. See docs/gamepad.md.
+set(PAD_SOURCES ${TEST_SOURCES})
+list(REMOVE_ITEM PAD_SOURCES src/input.c)
+add_executable(pad_menu_test EXCLUDE_FROM_ALL tests/pad_menu_test.c ${PAD_SOURCES})
+set(PICTURE_SOURCES ${TEST_SOURCES})
+list(REMOVE_ITEM PICTURE_SOURCES src/window.c)
+add_executable(menu_vk_test EXCLUDE_FROM_ALL tests/menu_vk_test.c ${PICTURE_SOURCES})
+foreach(TEST pad_menu_test menu_vk_test)
+  foreach(PROPERTY COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LIBRARIES)
+    get_target_property(VALUE drloader ${PROPERTY})
+    set_target_properties(${TEST} PROPERTIES ${PROPERTY} "${VALUE}")
+  endforeach()
 endforeach()
 
 # --draw-size on the real driver, without the game: cmake --build build/loader --target draw_size_test. See docs/window.md.

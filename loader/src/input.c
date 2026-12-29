@@ -4,6 +4,8 @@
 // The engine attaches the queue to its ALooper; readiness is an eventfd (semaphore mode) that holds
 // one count per pending event.
 #include "common.h"
+#include "menu.h"
+#include "sony_pad.h"
 #include <windows.h>
 #include <xinput.h>
 #include <math.h>
@@ -297,6 +299,10 @@ typedef struct {
     bool connected;
     ULONGLONG next_poll, ready;
     XINPUT_VIBRATION sent;
+    WORD before, eaten;  // the buttons the last time, and those that the game does not hear of until they are let go
+    bool eaten_triggers, was_open, page;
+    int moving;          // the direction that is held in the menu, and when it counts again
+    ULONGLONG again;
 } pad_state;
 
 static void stick(float *x, float *y, SHORT sx, SHORT sy, int dead) {
@@ -347,6 +353,45 @@ static void pad_events(int id, pad_state *p, XINPUT_GAMEPAD g, bool reset) {
     memcpy(e->axes, a, sizeof a);
     memcpy(p->axes, a, sizeof a);
     push(e);
+}
+
+// The mod menu (menu.c): LB+R3, on a controller of PlayStation L1+R3. While it is open the game sees a controller with nothing pressed.
+static void pad_menu(pad_state *p, XINPUT_GAMEPAD *g, bool playstation, ULONGLONG now) {
+    const WORD both = XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_THUMB, b = g->wButtons, fresh = b & ~p->before;
+    const bool combination = (b & both) == both && (p->before & both) != both, open = menu_is_open();
+    p->before = b;
+    if (combination) { menu_pad(PAD_MENU, playstation); p->page = false; }
+    if (!open && !combination) {
+        p->was_open = p->page = false;
+        p->eaten &= b;
+        if (g->bLeftTrigger < 40 && g->bRightTrigger < 40) p->eaten_triggers = false;
+        g->wButtons = b & ~p->eaten;
+        if (p->eaten_triggers) g->bLeftTrigger = g->bRightTrigger = 0;
+        return;
+    }
+    const int x = g->sThumbLX, y = g->sThumbLY, far_ = 18000;
+    const bool upright = abs(y) > abs(x);
+    int m = b & XINPUT_GAMEPAD_DPAD_UP || (upright && y > far_) ? PAD_UP : b & XINPUT_GAMEPAD_DPAD_DOWN || (upright && y < -far_) ? PAD_DOWN :
+            b & XINPUT_GAMEPAD_DPAD_LEFT || (!upright && x < -far_) ? PAD_LEFT : b & XINPUT_GAMEPAD_DPAD_RIGHT || (!upright && x > far_) ? PAD_RIGHT :
+            g->bLeftTrigger > 100 ? PAD_PAGE_UP : g->bRightTrigger > 100 ? PAD_PAGE_DOWN : 0;
+    if (!p->was_open) { p->moving = m; p->again = UINT64_MAX; }  // held since before: it counts after it is let go
+    else if (!combination) {
+        if (fresh & XINPUT_GAMEPAD_A) menu_pad(PAD_USE, playstation);
+        if (fresh & XINPUT_GAMEPAD_B) menu_pad(PAD_BACK, playstation);
+        if (fresh & XINPUT_GAMEPAD_RIGHT_SHOULDER) menu_pad(PAD_NEXT_PAGE, playstation);
+        // This one may be the start of the combination that closes the menu, so it turns the page when it is let go
+        if (fresh & XINPUT_GAMEPAD_LEFT_SHOULDER) p->page = true;
+        else if (p->page && !(b & XINPUT_GAMEPAD_LEFT_SHOULDER)) { p->page = false; menu_pad(PAD_LAST_PAGE, playstation); }
+        if (m != p->moving || (m && now >= p->again)) {
+            if (m) menu_pad(m, playstation);
+            p->again = now + (m != p->moving ? 400 : m == PAD_PAGE_UP || m == PAD_PAGE_DOWN ? 250 : 70);
+            p->moving = m;
+        }
+    }
+    p->was_open = true;
+    p->eaten |= b;
+    p->eaten_triggers = true;
+    *g = (XINPUT_GAMEPAD){ 0 };
 }
 
 // Scripted slot zero uses the same connection delay and state differencing as hardware.
@@ -426,16 +471,29 @@ static DWORD WINAPI poll_pads(void *arg) {
     DWORD (WINAPI *get)(DWORD, XINPUT_STATE *) = dll ? (void *)GetProcAddress(dll, "XInputGetState") : NULL;
     DWORD (WINAPI *set)(DWORD, XINPUT_VIBRATION *) = dll ? (void *)GetProcAddress(dll, "XInputSetState") : NULL;
     pad_state pads[4] = {0};
-    bool focused = false;
+    bool focused = false, sony = false;  // sony: slot 0 is a controller that XInput does not know
     for (;;) {
         ULONGLONG now = GetTickCount64();
         bool focus = g_queue_live && window_hwnd() && GetForegroundWindow() == window_hwnd();
+        bool others = pads[1].connected || pads[2].connected || pads[3].connected;
         for (int id = 0; id < 4; id++) {
             pad_state *p = &pads[id];
             bool fake = !id && SCRIPTED;
             if (now < p->next_poll) continue;
             XINPUT_STATE s = {0};
-            if (!fake && (!get || get(id, &s) != ERROR_SUCCESS)) {
+            bool there = fake;
+            if (!fake) {
+                // While that of PlayStation is read, a look now and then whether XInput has one after all
+                static ULONGLONG look;
+                bool ask = id || !sony || now >= look;
+                if (ask && !id) look = now + 1000;
+                there = ask && get && get(id, &s) == ERROR_SUCCESS;
+                if (!id) {
+                    if ((there || others) && sony) { sony = false; sony_pad_close(); }
+                    else if (!there && !others) there = sony = sony_pad_read(&s.Gamepad);
+                }
+            }
+            if (!there) {
                 if (p->connected) {
                     pad_events(id, p, (XINPUT_GAMEPAD){0}, true);
                     update_motors(id, p, now, false, set);
@@ -443,6 +501,7 @@ static DWORD WINAPI poll_pads(void *arg) {
                     *p = (pad_state){0};
                 }
                 p->next_poll = now + 1000;
+                if (!id) sony = false;
                 continue;
             }
             if (!p->connected) {
@@ -453,12 +512,13 @@ static DWORD WINAPI poll_pads(void *arg) {
                 p->connected = true;
                 p->ready = GetTickCount64() + 200;
             }
-            if (!fake) update_motors(id, p, now, focus, set);
+            if (!fake && !(sony && !id)) update_motors(id, p, now, focus, set);
             if (now < p->ready) continue;
             if (focus) {
                 if (fake) scripted_pad(&s.Gamepad, now);
+                pad_menu(p, &s.Gamepad, g_menu_in_picture || (sony && !id), now);
                 pad_events(id, p, s.Gamepad, false);
-            } else if (focused) pad_events(id, p, (XINPUT_GAMEPAD){0}, true);
+            } else if (focused) { pad_events(id, p, (XINPUT_GAMEPAD){0}, true); p->before = 0xFFFF; }  // what is held on the way back is not new
         }
         focused = focus;
         Sleep(8);
