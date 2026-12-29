@@ -32,7 +32,7 @@ def _install():
     mem = {"player": None, "flying": False, "fov": False, "speed": False, "size": 1.0, "slow": 0.0, "errors": 0, "swing": 0.0, "glide": None,
            "ground": 0.0, "open": False, "over": False,
            "visit": None, "full": False, "held": {}, "leaving": {}, "left": {}, "spots": {}, "swap": 0.0, "tidied": 0.0, "skipped": set(), "world": 0.0, "checked": 0.0, "told": None, "frame": 0.0, "last": 0.0,
-           "shop": None, "free": None, "swapped": [], "ride": None, "keys": None}
+           "shop": None, "free": None, "swapped": [], "ride": None, "keys": None, "shown": 0.0, "pictures": None}
     want.update(before)
     V = MType.Vector3
 
@@ -669,12 +669,78 @@ def _install():
         found["words"], found["made"] = words, made
         save("/sdcard/lightkeeper_names.json", json.dumps(found))
 
-    DO = {"hop": hop, "names": lambda p, *what: names(*what)}
+    SHADES = {3: (78, 138, 214), 4: (142, 84, 200), 5: (214, 90, 70), 6: (226, 178, 62)}  # of the qualities
+
+    def show(p, pictures):
+        """The game's own pictures of what the player is on in the menu, beside it: [[icon, quality]]; none: away with them.
+        The panel is looked up by its name each time: it goes with its scene."""
+        import cc
+        import ccui
+        scene = cc.Director.getInstance().getRunningScene()
+        if scene is None:
+            return
+        old = scene.getChildByName("lightkeeper_pictures")
+        mem["shown"] = time.time() + 3.0 if pictures else 0.0
+        if old is not None and pictures and mem["pictures"] == pictures:
+            return
+        mem["pictures"] = pictures
+        if old is not None:
+            old.removeFromParent()
+        if not pictures:
+            return
+        whole = scene.getContentSize()
+        wide = whole.width * 0.40
+        guns, rest = [one for one in pictures if one[0].endswith("_bigsize")], [one for one in pictures if not one[0].endswith("_bigsize")]
+        gap = wide * 0.02
+        gun = min(wide * 0.52, whole.height * 0.28) if len(guns) > 1 or rest else wide * 0.52
+        small = min(wide * 0.45, (wide - gap * (len(rest) + 1)) / len(rest)) if rest else 0.0
+        high = len(guns) * (gun + gap) + (small + gap if rest else 0.0) + gap
+
+        def box(shade, clear, x, y, w, h, parent):
+            one = cc.LayerColor.create(cc.Color4B(shade[0], shade[1], shade[2], clear), w, h)
+            one.setPosition(cc.Vec2(x, y))
+            parent.addChild(one)
+            return one
+
+        def picture(icon, quality, x, y, w, h):
+            shade = SHADES.get(quality, (120, 130, 145))
+            box(shade, 60, x, y, w, h, panel)
+            box(shade, 255, x, y, w, max(2.0, wide * 0.006), panel)
+            view = ccui.ImageView.create()
+            LOAD_UI_TEXTURE(view, icon)
+            size = view.getContentSize()
+            if size.width > 0 and size.height > 0:
+                view.setAnchorPoint(cc.Vec2(0.5, 0.5))
+                view.setPosition(cc.Vec2(x + w / 2, y + h / 2))
+                view.setScale(min(w * 0.94 / size.width, h * 0.94 / size.height))
+                view.setTouchEnabled(False)
+                panel.addChild(view)
+
+        panel = cc.LayerColor.create(cc.Color4B(8, 14, 28, 225), wide, high)
+        panel.setName("lightkeeper_pictures")
+        panel.setPosition(cc.Vec2(whole.width * 0.56, (whole.height - high) / 2))
+        y = high
+        for icon, quality in guns:
+            y -= gun + gap
+            picture(icon, quality, gap, y, wide - 2 * gap, gun)
+        x = (wide - len(rest) * (small + gap) + gap) / 2
+        for icon, quality in rest:
+            picture(icon, quality, x, gap, small, small)
+            x += small + gap
+        scene.addChild(panel, 990)
+
+    DO = {"hop": hop, "names": lambda p, *what: names(*what), "show": show}
 
     # ---- ten or a hundred times a second ----
     def step(dt=0.0):
         if mem["over"]:
             return
+        if mem["shown"] and time.time() > mem["shown"]:  # the server does not say it any more
+            try:
+                show(None, [])
+            except BaseException:  # noqa: BLE001
+                mem["shown"] = 0.0
+                note("pictures")
         p = G.Player
         if p is None or getattr(p, "instance", None) is None:
             return

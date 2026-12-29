@@ -85,6 +85,7 @@ class Loadouts:
         self.session = session
         self.desk = None
         self.modes = {"replace": 0, "remove": 0}  # what the next pick of a saved one does
+        self.pictures = []  # of the menu line that he is on: [[icon, quality]]; the client's half shows them (mods.tick)
 
     @property
     def saved(self):
@@ -108,6 +109,49 @@ class Loadouts:
         """(uid, record) of what he carries there, or (None, None)."""
         uid = self.session.characters.equips.get(self.role, {}).get(slot)
         return (uid, self.session.weapons[uid]) if uid in self.session.weapons else (None, None)
+
+    # ---- what he looks at ----
+    def look(self, line):
+        """The menu line that he is on, with its "lo_"; anything else: none."""
+        head, _, name = line.partition("_")
+        self.pictures = []
+        if head == "lo" and not self.refused():
+            try:
+                self.pictures = self.seen(*name.removeprefix("open_").split("_"))
+            except (LookupError, TypeError, AttributeError, ValueError):  # it has none, or has gone in the meantime
+                pass
+
+    def seen(self, what, *rest):
+        s, owned = self.session, self.session.artifacts.owned
+
+        def weapon(kind):
+            data = item(combat.table("WeaponData")[kind]["itemID"])
+            return [data["icon"] + "_bigsize", data.get("quality", 0)]  # ItemUtil.GetWeaponBigIcon
+
+        def artifact(uid):
+            data = artifacts.module(owned[uid])
+            return [data["icon"], data.get("quality", 0)]
+        if what == "new":
+            return [weapon("_".join(rest))]
+        if what == "gun" and rest[0] in s.weapons:
+            return [weapon(s.weapons[rest[0]]["weaponID"])]
+        if what == "mod":
+            carried = self.weapon(rest[0])[1]
+            kind = int(rest[2]) if len(rest) > 2 else s.weaponry.fitted(carried)[int(rest[1])]["id"]
+            data = weaponry.kind({"id": kind})
+            return [[data["icon"], data.get("quality", 0)]]
+        if what in ("gun", "level", "stars", "perk"):
+            return [weapon(self.weapon(rest[0])[1]["weaponID"])]
+        if what == "make":
+            data = item(int(rest[1]))
+            return [[data["icon"], data.get("quality", 0)]]
+        if what in ("art", "off"):
+            return [artifact(rest[1] if len(rest) > 1 else s.artifacts.places(self.role)[rest[0]])]
+        if what == "use":
+            one = self.saved[int(rest[0])]
+            return [*(weapon(s.weapons[uid]["weaponID"]) for uid in one["weapons"].values() if uid in s.weapons),
+                    *(artifact(uid) for _, uid in sorted(one["artifacts"].items()) if uid in owned)]
+        return []
 
     # ---- what he picks ----
     def change(self, name, value):
@@ -374,6 +418,8 @@ class Loadouts:
     def begin(self, add, title):
         add("button", "lo_back", "Back", title)
         add("search", "Search")
+        if mods.TOUCH and self.desk[0] in ("gun", "mod", "art"):
+            add("note", "Tap once to see it, and again to take it.")
 
     def list_role(self, add):
         self.begin(add, "Character")

@@ -134,6 +134,39 @@ pick(me, "lo_best")
 check("the best artifacts", len(me.artifacts.places(ROLE)), 4)
 me.loadouts.desk = "perk", "kinetic", 9
 check("a list that is not there any more goes back to the page", "lo_save" in ids(me)[0] and me.loadouts.desk is None, True)
+# the pictures of what he is on
+def seen(line):
+    me.mods.change("look", line)
+    return me.loadouts.pictures
+
+
+for slot in loadouts.SLOTS:
+    me.loadouts.desk = "gun", slot
+    rows = [one for one in ids(me)[0] if one.startswith(("lo_gun_", "lo_new_"))]
+    check(f"every line of the {slot} weapons has its picture", all(len(seen(one)) == 1 and seen(one)[0][0].endswith("_bigsize") and seen(one)[0][1] for one in rows), True)
+me.loadouts.desk = None
+check("the weapon that he carries", seen("lo_open_gun_kinetic") == seen("lo_open_perk_kinetic_0") == seen("lo_gun_" + me.loadouts.weapon("kinetic")[0]) != [], True)
+for desk in (("art", 1), ("mod", "kinetic", 1)):
+    me.loadouts.desk = desk
+    rows = [one for one in ids(me)[0] if one.startswith(("lo_art_", "lo_make_", "lo_mod_")) and not one.endswith("_0")]
+    check(f"every line of {desk[0]} has its picture", bool(rows) and all(len(seen(one)) == 1 for one in rows), True)
+me.loadouts.desk = None
+check("a saved one: both weapons and the artifacts", len(seen("lo_use_0")) >= 2, True)
+check("none for other lines", not any(seen(one) for one in ("0", "god", "lo_back", "lo_save", "lo_use_99", "lo_gun_nothing", "lo_new_nothing", "lo_mod_kinetic_1_0", "lo_", "")), True)
+said = []
+me.mods.sent, me.mods.say, me.mods.asks = True, lambda **what: said.append(what.get("do")), 9
+seen("lo_open_gun_kinetic")
+me.mods.tick()
+me.mods.at = 0
+me.mods.tick()
+check("the client hears it once", [one for one in said if one] == [["show", me.loadouts.pictures]], True)
+me.mods.at, me.mods.shown = 0, (me.mods.shown[0], 0.0)
+me.mods.tick()
+check("again now and then", len([one for one in said if one]), 2)
+seen("0")
+me.mods.at = 0
+me.mods.tick()
+check("and when it is over", said[-1] == ["show", []], True)
 me.loadouts.refused = lambda: mods.FIRST
 check("not in the first mission", ids(me)[0] == [], True)
 check("the texts to ask for are numbers", len(loadouts.words()) > 300 and all(one.isdigit() for one in loadouts.words()), True)

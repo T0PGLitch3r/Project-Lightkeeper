@@ -183,6 +183,7 @@ class Mods:
         self.born = time.time()
         self.before = None  # where the player was before he let the menu take him somewhere
         self.heard = {}  # what the client knows
+        self.shown = [], 0.0  # the pictures beside the menu, and when to say them again
         self.tried, self.since = 0, 0.0  # how often the client's half was sent, and when
         self.alive, self.probed, self.wrong = False, False, ""  # what it has answered, and what went wrong the last time
         self.sure = 0.0  # until then a second press skips the first mission
@@ -249,6 +250,10 @@ class Mods:
             if self.heard != wanted:
                 self.heard = wanted
                 self.say(**wanted)
+            pictures = self.session.loadouts.pictures
+            if pictures != self.shown[0] or pictures and now > self.shown[1]:  # again now and then: the client lets go of them after three seconds
+                self.shown = pictures, now + 1
+                self.say(do=["show", pictures])
             if book().get("made") != MADE and self.asks < 4:  # it may not be able to write them down
                 self.learn(now)
         if self.on("ammo"):
@@ -439,7 +444,9 @@ class Mods:
         what, _, rest = name.partition("_")
         if what == "lo":
             return self.session.loadouts.change(rest, value)
-        if name == "reset":
+        if name == "look":  # the line that he is on in the menu
+            self.session.loadouts.look(value)
+        elif name == "reset":
             self.reset()
         elif name == "normal":
             STATE.update(speed=1.0, size=1.0, fovon=0)

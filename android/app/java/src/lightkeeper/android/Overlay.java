@@ -96,7 +96,7 @@ final class Overlay implements MenuView.Player {
     @Override public void tell(String id, String v) { Courier c = courier; if (c != null) c.send(id, v); }
     @Override public void close() { open(false); }
     private void open(final boolean on) {  // not at once: a window must not go while its own touch is still being dealt with
-        later.post(new Runnable() { @Override public void run() { open = on; arrange(); } });
+        later.post(new Runnable() { @Override public void run() { open = on; if (!on) menu.look(""); arrange(); } });
     }
     @Override public void search(String now) { asker.ask(now); }
     void searched(String t) { menu.search(t); }

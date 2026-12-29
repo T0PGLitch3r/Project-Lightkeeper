@@ -104,7 +104,7 @@ static void drop(model *m) { if (m) { free(m->rows); free(m); } }
 // ---- the server ----
 static HANDLE g_wake;
 static SRWLOCK g_lock = SRWLOCK_INIT;
-static struct { char id[64]; char v[32]; } g_out[64];
+static struct { char id[64]; char v[64]; } g_out[64];
 static int g_nout;
 static HWND g_menu, g_hud, g_game;
 static volatile LONG g_open, g_flying;
@@ -360,7 +360,17 @@ static void size_up(int *w, int *h) {  // sets the scale: that of the screen, bu
     *w = (int)(WIDTH * s);
     *h = (int)limit(HEIGHT * s, 200, max(200, c.bottom - 32));
 }
+static bool g_by_mouse;
+static void look(void) {  // the line of the loadout page that he is on, for its picture (server/loadouts.py)
+    static char was[64];
+    int i = g_by_mouse ? g_hover : g_focus;
+    const char *id = g_open && g_model && i >= 0 && i < g_model->n && !strncmp(g_model->rows[i].id, "lo_", 3) ? g_model->rows[i].id : "0";
+    if (!strcmp(id, was[0] ? was : "0")) return;
+    snprintf(was, sizeof was, "%s", id);
+    tell("look", id);
+}
 static void redraw(void) {
+    look();
     if (!g_menu || !gdip()) return;
     POINT o = { 0, 0 };
     RECT c;
@@ -414,6 +424,7 @@ static void step_focus(int by) {
     for (i += by; i >= 0 && i < g_model->n; i += by) if (shown(&g_model->rows[i]) && live(&g_model->rows[i])) break;
     if (i < 0 || i >= g_model->n) return;
     g_focus = i;
+    g_by_mouse = false;
     rectf r, v = view();
     if (place_of(i, &r)) { if (r.y < v.y + 6) g_scroll -= v.y + 6 - r.y; else if (r.y + r.h > v.y + v.h - 6) g_scroll += r.y + r.h - (v.y + v.h - 6); }
 }
@@ -513,7 +524,7 @@ static LRESULT CALLBACK menu_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEMOVE:
         if (g_moving) { POINT p; GetCursorPos(&p); g_at.x = p.x - g_grip.x; g_at.y = p.y - g_grip.y; redraw(); }
         else if (g_drag >= 0) { slide_to(x); redraw(); }
-        else { int i = row_at(x, y); if (i != g_hover) { g_hover = i; redraw(); } }
+        else { int i = row_at(x, y); if (i != g_hover) { g_hover = i; g_by_mouse = true; redraw(); } }
         return 0;
     case WM_LBUTTONUP: ReleaseCapture(); return 0;
     case WM_CAPTURECHANGED: g_moving = false; g_drag = -1; return 0;

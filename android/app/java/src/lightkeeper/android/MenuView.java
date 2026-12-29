@@ -253,7 +253,7 @@ final class MenuView extends View {
             if (!search.isEmpty()) text(c, "Clear", x + w - 72, y, 60, h, 13, true, BLUE, 2);
             break;
         case GO:
-            if (down) round(c, x, y + 1, w, h - 2, 8, 0xFF111C33, 0);
+            if (down || r.id.equals(looked)) round(c, x, y + 1, w, h - 2, 8, down ? 0xFF111C33 : 0xFF1D3157, 0);
             boolean two = !r.hint.isEmpty();
             text(c, r.label, x + 8, two ? y + 4 : y, w - 16, two ? 23 : h, 14, true, TEXT, 0);
             if (two) text(c, r.hint, x + 8, y + 26, w - 16, 16, 11.5f, false, MUTED, 0);
@@ -320,11 +320,25 @@ final class MenuView extends View {
         mine.put(r.id, m);
         player.tell(r.id, String.format(Locale.US, "%.3f", r.v));
     }
-    private void turn(int to) { page = to; scroll = 0; gliding = false; pressed = null; search = ""; }
+    private String looked = "";  // the line whose picture the game shows (server/loadouts.py)
+    /** Whether this line has a picture to see first: there is no mouse here to go over it with. */
+    private static boolean seen(String id) {
+        return id.startsWith("lo_gun_") || id.startsWith("lo_new_") || id.startsWith("lo_art_") || id.startsWith("lo_make_") || id.startsWith("lo_mod_") && !id.endsWith("_0");
+    }
+    void look(String id) {
+        if (id.equals(looked)) return;
+        looked = id;
+        player.tell("look", id.isEmpty() ? "0" : id);
+        invalidate();
+    }
+    private void turn(int to) { look(""); page = to; scroll = 0; gliding = false; pressed = null; search = ""; }
     private void tap(Row r, float x, float y) {
         switch (r.kind) {
         case TOGGLE: r.v = r.v == 0 ? 1 : 0; changed(r); break;
-        case BUTTON: case GO: player.tell(r.id, "press"); break;
+        case BUTTON: case GO:
+            if (seen(r.id) && !r.id.equals(looked)) look(r.id);
+            else player.tell(r.id, "press");
+            break;
         case SLIDER: slide(r, x); break;
         case CHOICE: choose(r, x, y); break;
         case SEARCH: if (!search.isEmpty() && x > wide() - SIDE - 80) search(""); else player.search(search); break;
@@ -382,6 +396,7 @@ final class MenuView extends View {
         String held = pressed == null ? null : pressed.kind + pressed.id;
         if (searchable(model) != searchable(m)) { search = ""; scroll = 0; }  // the page shows another list now (server/loadouts.py)
         model = m;
+        if (!looked.isEmpty() && m.row(looked) == null) look("");
         pressed = null;
         if (page >= m.pages.size()) turn(0);
         for (Row r : m.rows) {

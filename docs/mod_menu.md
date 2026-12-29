@@ -51,6 +51,10 @@ The page *Loadout* (`server/loadouts.py`) changes what you wear, from anywhere o
 *Save what I wear now* keeps all of that, up to 40 times, in the save of your character. Picking a saved one puts it on: character, weapons with the perks and mods
 that they had, artifacts. If something of it has been dismantled, it says so and puts on the rest.
 
+While you are on a weapon, mod, artifact or saved loadout, the game shows its picture beside the menu: with the mouse or a controller at once, on a phone with the
+first tap (the second one takes it). They are the game's own icons, loaded by the game from your files: the menu says which line you are on (`set=look`),
+`Loadouts.look` finds the names of the icons, and `show` in `client/mods.py` draws them. Nothing of the game comes with Lightkeeper.
+
 The changes go the way of the game's own inventory, so the game shows them everywhere. The names come from the client, which writes them down once.
 
 ### When something does not run
