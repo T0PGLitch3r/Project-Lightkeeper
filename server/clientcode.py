@@ -1,4 +1,4 @@
-"""Whole mods for the client's own Python (3.11), written as normal source. lkc.py compiles them to a tree with Python's own instruction
+"""Whole mods for the client's own Python (3.11), written as normal source. tools/clientmods.py compiles them to a tree with Python's own instruction
 numbers; here they get those of the player's copy of the game (runtime/opmap.json) and the form that PlayerAvatar.Hotfix takes."""
 import json
 import marshal
