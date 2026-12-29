@@ -1,5 +1,11 @@
 // LB+R3 / L1+R3 and what a controller does in the mod menu, without the game: the real window and menu, and made-up controllers. The reports of those of
 // PlayStation too. It needs no server: the menu is open or closed, and has rows if one answers.
+#include <windows.h>
+static volatile LONG g_flying_test;
+#define menu_flying menu_flying_really
+#include "../src/menu.h"
+#undef menu_flying
+static bool menu_flying(void) { return g_flying_test; }
 #include "../src/input.c"
 #include "../src/menu_vk.h"
 options_t g_opt;
@@ -47,6 +53,16 @@ int main(int argc, char **argv) {
     CHECK(now_(LB | R3, 200).bRightTrigger == 0 && opens(true));  // both at once
     now_(0, 0); now_(B, 0);
     CHECK(opens(false) && now_(B, 0).wButtons == 0 && now_(0, 0).wButtons == 0 && now_(B, 0).wButtons == B);
+    now_(0, 0);
+    InterlockedExchange(&g_flying_test, 1);
+    XINPUT_GAMEPAD g = { .wButtons = XINPUT_GAMEPAD_DPAD_UP | A | XINPUT_GAMEPAD_LEFT_THUMB };
+    pad_fly(&p, &g);
+    CHECK(g.wButtons == A && p.lift == 1 && p.fast);
+    g = (XINPUT_GAMEPAD){ .wButtons = XINPUT_GAMEPAD_DPAD_DOWN }; pad_fly(&p, &g);
+    CHECK(!g.wButtons && p.lift == -1 && !p.fast);
+    InterlockedExchange(&g_flying_test, 0);
+    g = (XINPUT_GAMEPAD){ .wButtons = XINPUT_GAMEPAD_DPAD_DOWN }; pad_fly(&p, &g);
+    CHECK(g.wButtons == XINPUT_GAMEPAD_DPAD_DOWN && !p.lift);
     puts("controller in the menu: ok");
     return 0;
 }

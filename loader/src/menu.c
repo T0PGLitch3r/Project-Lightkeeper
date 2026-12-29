@@ -107,7 +107,7 @@ static SRWLOCK g_lock = SRWLOCK_INIT;
 static struct { char id[64]; char v[32]; } g_out[64];
 static int g_nout;
 static HWND g_menu, g_hud, g_game;
-static volatile LONG g_open;
+static volatile LONG g_open, g_flying;
 
 static void tell(const char *id, const char *v) {  // the last value of a slider is enough
     AcquireSRWLockExclusive(&g_lock);
@@ -443,6 +443,9 @@ static void take(model *m) {  // from the server: the player stays where he is i
         if (g_drag >= 0) snprintf(drag, sizeof drag, "%s", g_model->rows[g_drag].id);
     }
     bool hud = !g_model || wcscmp(g_model->hud, m->hud);
+    LONG flying = 0;
+    for (int i = 0; i < m->n; i++) if (m->rows[i].kind == TOGGLE && m->rows[i].v && (!strcmp(m->rows[i].id, "fly") || !strcmp(m->rows[i].id, "noclip"))) flying = 1;
+    InterlockedExchange(&g_flying, flying);
     drop(g_model); g_model = m;
     g_focus = g_drag = g_hover = -1;
     for (int i = 0; i < m->n; i++) {
@@ -474,6 +477,8 @@ static void pad(int what, bool playstation) {
     if (g_open && g_focus < 0) step_focus(1);  // there is no mouse to point with
     if (g_open) redraw();
 }
+bool menu_flying(void) { return g_flying != 0; }
+void menu_tell(const char *id, const char *value) { if (g_wake) tell(id, value); }
 bool menu_typing(wchar_t *text, int n) {
     if (!g_open || !g_typing) return false;
     wcsncpy(text, g_search, n - 1);  // of the thread of the window: at worst a letter late

@@ -58,6 +58,14 @@ def main(argv):
     os.environ['DRGATE_DB'] = str(runtime / 'gate_db.json')
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import drserver
+    import mods
+    import store
+    # The game's /sdcard is in this folder, too, and not in the project's runtime: that is where the client's half of the mods writes.
+    sdcard = runtime / 'sdcard'
+    mods.PAD = True
+    mods.FRESH_NAMES, mods.LOADED = str(sdcard / 'lightkeeper_names.json'), str(sdcard / 'lightkeeper_world.json')
+    if (sdcard / 'lightkeeper_store.json').exists() or not os.path.exists(store.WARES):
+        store.WARES = str(sdcard / 'lightkeeper_store.json')
     k32 = ctypes.WinDLL('kernel32', use_last_error=True)
     k32.SetEvent.argtypes = [ctypes.c_void_p]
     k32.SetEvent.restype = ctypes.c_int

@@ -22,6 +22,8 @@ For playing alone, against the server on your own computer or phone.
 | Scroll | LT, RT | L2, R2 |
 | Close | B | Circle |
 
+While you fly, the **D-pad** takes you up and down and **L3** (held) makes you faster.
+
 While it is open, the game sees nothing of the controller. Searching needs a keyboard; on the PS5 one appears on the screen when you choose the search.
 
 While it is closed (Windows): **F2** fly, **F3** noclip, **F4** God mode, **F5** save this spot, **F6** go to the last saved spot, **F7** slow motion,
@@ -37,6 +39,12 @@ sliders, the whole map, the Sparrow in social spaces and the free store stay aft
   does not compile text, so `py -3.11 tools/clientmods.py` makes `mods.json` of it, and `server/clientcode.py` changes that into the game's own numbers for the instructions
   with `runtime/opmap.json`, which the player's own copy of the game gives. Nothing of the game is changed on the disk.
 - `loader/src/menu.c` draws it on Windows (a layered window over that of the game; with `--menu-in-picture`, and always with `--embedded-server`, into the picture of the game: `menu_vk.c`), and `Overlay.java` and `MenuView.java` on Android. Both ask `GET http://drloader.local/mods`.
+
+### When something does not run
+
+The half in the client answers the server (`Mods.answered`): that it runs, or what went wrong. Without an answer it is sent again, up to 8 times, and the page *Move*
+says why at the top. `Mods inside the game` at the end of that page says `running`. Every job of the server's clock has its own safety net (`GateSession.work`):
+before, one that failed kept the mods, the store and all later jobs from running at all.
 
 ### The whole map
 

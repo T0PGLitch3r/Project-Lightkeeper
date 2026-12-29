@@ -13,6 +13,7 @@ import bounties
 import combat
 import draws
 import gate
+import mods
 import handbook
 import hotfix
 import season
@@ -302,7 +303,9 @@ class Handlers:
     def cs_Recharge__CheckRechargeValid(self, eid, key, product="", belongs=0, *rest):
         """The client asks this before it opens the payment (RechargeComponent._SendPaymentRequest), and goes on only after RechargeValidBack.
         That never comes here: nothing is sold for money. belongs: the goods of the store that it is for."""
-        if str(key) in goods():
+        if key == mods.OURS:  # not a purchase: the half of the mods inside the client says how it is
+            self.mods.answered(product)
+        elif str(key) in goods():
             self.battlepass.buy(str(key))
         else:
             self.store.charge(str(key), belongs)

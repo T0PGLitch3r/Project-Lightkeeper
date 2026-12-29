@@ -37,6 +37,12 @@ def tree(v):
     raise TypeError(type(v))
 
 
+# Whether the client runs anything at all of what it is sent (server/mods.py, answered)
+PROBE = """import Game.Game as G
+G.Player.server.CallServer("Recharge.CheckRechargeValid", "lightkeeper", '{"probe": 1}', 0)
+"""
+
+
 def compiled(text, name):
     return {"python": "3.11", "ops": {str(n): o for n, o in enumerate(opcode.opname) if not o.startswith("<")},
             "module": tree(compile(text, name, "exec", dont_inherit=True, optimize=1))}
@@ -46,6 +52,6 @@ if __name__ == "__main__":
     if sys.version_info[:2] != (3, 11):
         sys.exit("This needs Python 3.11: py -3.11 tools\\clientmods.py")
     with open(os.path.join(HERE, "mods.py"), encoding="utf-8") as f:
-        made = {"mod": compiled(f.read(), "lightkeeper_mods.py"), "call": compiled('LKM("@")', "lightkeeper_mods")}
+        made = {"mod": compiled(f.read(), "lightkeeper_mods.py"), "call": compiled('LKM("@")', "lightkeeper_mods"), "probe": compiled(PROBE, "lightkeeper_mods")}
     with open(os.path.join(HERE, "mods.json"), "w", encoding="utf-8") as f:
         json.dump(made, f, separators=(",", ":"))

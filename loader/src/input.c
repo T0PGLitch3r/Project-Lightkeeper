@@ -305,6 +305,8 @@ typedef struct {
     XINPUT_VIBRATION sent;
     WORD before, eaten;  // the buttons the last time, and those that the game does not hear of until they are let go
     bool eaten_triggers, was_open, was_typing, page;
+    int lift;            // while he flies: up 1, down -1
+    bool fast;
     int moving;          // the direction that is held in the menu, and when it counts again
     ULONGLONG again;
 } pad_state;
@@ -459,6 +461,19 @@ static void pad_menu(pad_state *p, XINPUT_GAMEPAD *g, bool playstation, ULONGLON
     *g = (XINPUT_GAMEPAD){ 0 };
 }
 
+// While he flies (the mod menu): the D-pad takes him up and down and L3 makes him faster, instead of what they do in the game. A keyboard has keys for that.
+static void pad_fly(pad_state *p, XINPUT_GAMEPAD *g) {
+    const WORD ours = XINPUT_GAMEPAD_DPAD_UP | XINPUT_GAMEPAD_DPAD_DOWN | XINPUT_GAMEPAD_LEFT_THUMB, b = g->wButtons;
+    const bool flies = menu_flying();
+    const int lift = flies ? !!(b & XINPUT_GAMEPAD_DPAD_UP) - !!(b & XINPUT_GAMEPAD_DPAD_DOWN) : 0;
+    const bool fast = flies && b & XINPUT_GAMEPAD_LEFT_THUMB;
+    if (lift != p->lift) menu_tell("lift", lift > 0 ? "1" : lift ? "-1" : "0");
+    if (fast != p->fast) menu_tell("fast", fast ? "1" : "0");
+    p->lift = lift;
+    p->fast = fast;
+    if (flies) g->wButtons = b & ~ours;
+}
+
 // Scripted slot zero uses the same connection delay and state differencing as hardware.
 static struct { double at; size_t button; ULONGLONG until; } steps[32];
 static size_t nsteps;
@@ -583,7 +598,7 @@ static DWORD WINAPI poll_pads(void *arg) {
             if (focus) {
                 if (fake) scripted_pad(&s.Gamepad, now);
                 const bool playstation = g_menu_in_picture || (sony && !id);
-                if (!pad_keyboard(p, &s.Gamepad, playstation, now)) pad_menu(p, &s.Gamepad, playstation, now);
+                if (!pad_keyboard(p, &s.Gamepad, playstation, now)) { pad_menu(p, &s.Gamepad, playstation, now); pad_fly(p, &s.Gamepad); }
                 pad_events(id, p, s.Gamepad, false);
             } else if (focused) { pad_events(id, p, (XINPUT_GAMEPAD){0}, true); p->before = 0xFFFF; }  // what is held on the way back is not new
         }

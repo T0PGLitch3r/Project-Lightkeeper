@@ -312,6 +312,10 @@ def now_ms():
     return int(time.monotonic() * 1000) & 0xFFFFFFFF
 
 
+# What is done ten times a second, in this order, and whether it wants to know the time (GateSession.work)
+JOBS = (("enemies", False), ("quests", False), ("strikes", True), ("shields", True), ("mutated", True), ("prey", True), ("legacy", True), ("bulwark", True), ("leviathan", True), ("trove", True), ("training", True), ("nine", True), ("season", True), ("race", True), ("combat", True), ("mods", False), ("store", True), ("abilities", True), ("bounties", True), ("fishing", True), ("duels", True), ("sparrow", True), ("others", True))
+
+
 class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.Handlers, battlepass.Handlers, store.Handlers, cordon.Handlers, nine.Handlers,
                   commander.Handlers, strikes.Handlers, football.Handlers, haven.Handlers, bounties.Handlers, fishing.Handlers, rankings.Handlers,
                   training.Handlers, chase.Handlers, coliseum.Handlers,
@@ -392,6 +396,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.weaponry = weaponry.Weaponry(self)
         self.conditions = conditions.Conditions(self)
         self.mods = mods.Mods(self)
+        self.failed = {}  # what a job said when it failed, and how often (work)
         self.prologue_init()
         self.avatar_id = None  # the player
         path = os.environ.get("DRGATE_CONSOLE", "")
@@ -399,6 +404,17 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.seed = None
         self.pending_acks = []
         self.last_seen = self.last_tx = time.monotonic()
+
+    def work(self, name, timed):
+        """One of the JOBS. One that fails does not stop the others: on a PS5 all mods stood still, and nobody was told why."""
+        try:
+            job = getattr(self, name).tick
+            job(time.monotonic()) if timed else job()
+        except Exception as e:  # keep the emulator running
+            said, times = f"{name}: {type(e).__name__}: {e}", self.failed.get(name, ("", 0))[1] + 1
+            if times == 1 or self.failed[name][0] != said or not times % 600:  # once a minute if it goes on
+                self.log(f"tick: error in {said} ({times} times)\n{traceback.format_exc()}")
+            self.failed[name] = said, times
 
     def log(self, msg):
         LOGF(f"[gate {self.name}] {msg}")
@@ -1883,29 +1899,5 @@ class GateUdp(asyncio.DatagramProtocol):
                 if s.snd_buf:
                     s.flush()
                 s.keepalive()
-                try:
-                    s.enemies.tick()
-                    s.quests.tick()
-                    s.strikes.tick(time.monotonic())
-                    s.shields.tick(time.monotonic())
-                    s.mutated.tick(time.monotonic())
-                    s.prey.tick(time.monotonic())
-                    s.legacy.tick(time.monotonic())
-                    s.bulwark.tick(time.monotonic())
-                    s.leviathan.tick(time.monotonic())
-                    s.trove.tick(time.monotonic())
-                    s.training.tick(time.monotonic())
-                    s.nine.tick(time.monotonic())
-                    s.season.tick(time.monotonic())
-                    s.race.tick(time.monotonic())
-                    s.combat.tick(time.monotonic())
-                    s.mods.tick()
-                    s.store.tick(time.monotonic())
-                    s.abilities.tick(time.monotonic())
-                    s.bounties.tick(time.monotonic())
-                    s.fishing.tick(time.monotonic())
-                    s.duels.tick(time.monotonic())
-                    s.sparrow.tick(time.monotonic())
-                    s.others.tick(time.monotonic())
-                except Exception as e:  # keep the emulator running
-                    s.log(f"tick: error {type(e).__name__}: {e}\n{traceback.format_exc()}")
+                for name, timed in JOBS:
+                    s.work(name, timed)

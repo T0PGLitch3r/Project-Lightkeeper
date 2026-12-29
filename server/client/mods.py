@@ -37,13 +37,30 @@ def _install():
     V = MType.Vector3
 
     def note(what):
-        """The first few errors go to a file that the server side reads."""
+        """The first few errors go to the server, and to a file. This itself never fails: what comes after it would not be done."""
         mem["errors"] += 1
         if mem["errors"] <= 12:
             import traceback
-            f = open("/sdcard/lightkeeper_mods.log", "a" if mem["errors"] > 1 else "w")
-            f.write(what + "\n" + traceback.format_exc() + "\n")
+            text = what + "\n" + traceback.format_exc()
+            answer(error=text[-1500:])
+            save("/sdcard/lightkeeper_mods.log", text + "\n", "a" if mem["errors"] > 1 else "w")
+
+    def answer(**what):
+        """To the server (mods.answered), with a call that it knows."""
+        try:
+            G.Player.server.CallServer("Recharge.CheckRechargeValid", "lightkeeper", json.dumps(what), 0)
+        except BaseException:  # noqa: BLE001
+            pass
+
+    def save(path, text, how="w"):
+        """A file for the server. Whether it worked: where the game may not write, the rest goes on."""
+        try:
+            f = open(path, how)
+            f.write(text)
             f.close()
+            return True
+        except BaseException:  # noqa: BLE001
+            return False
 
     def camera():
         return MEngine.GetGameplay().Player.Camera
@@ -264,9 +281,7 @@ def _install():
             said["free"] = round(free / (1 << 20), 1)
         if said != mem["told"]:
             mem["told"] = said
-            f = open("/sdcard/lightkeeper_world.json", "w")
-            f.write(json.dumps(said))
-            f.close()
+            save("/sdcard/lightkeeper_world.json", json.dumps(said))
 
     def scenery(p, now):
         if not want["whole"]:
@@ -513,9 +528,7 @@ def _install():
                  "market": [dict(plain(row, "goodsID", "itemID", "num", "equipLv", "price", "weight"), slots=list(row["slots"])) for _, row in things.items()],
                  "shelves": sorted(k for k, row in shelves.items() if row.get("isOpen")),
                  "marketPresents": {k: row["rewardID"] for k, row in table("BlackMarketerPurRewardData").items()}}
-        f = open("/sdcard/lightkeeper_store.json", "w")
-        f.write(json.dumps(found))
-        f.close()
+        save("/sdcard/lightkeeper_store.json", json.dumps(found))
 
     def give_away(p, goods):
         """The goods of the store without prices. What was sold for money keeps its number for that: the client's pages need it."""
@@ -654,9 +667,7 @@ def _install():
             if number in asked:
                 words[number] = text
         found["words"] = words
-        f = open("/sdcard/lightkeeper_names.json", "w")
-        f.write(json.dumps(found))
-        f.close()
+        save("/sdcard/lightkeeper_names.json", json.dumps(found))
 
     DO = {"hop": hop, "names": lambda p: names()}
 
@@ -715,6 +726,19 @@ def _install():
     mem["want"] = want
     builtins.LKM_STATE, builtins.LKM = mem, hear
     mem["timer"] = FrameTimer.AddFrameTimer(step)
+    answer(alive=1)
 
 
-_install()
+def _begin():
+    """The client says nothing about an error in what the server sends (PlayerAvatar.DoHotfix): so this does."""
+    try:
+        _install()
+    except BaseException:  # noqa: BLE001
+        import json
+        import traceback
+
+        import Game.Game as G
+        G.Player.server.CallServer("Recharge.CheckRechargeValid", "lightkeeper", json.dumps({"error": traceback.format_exc()[-1500:]}), 0)
+
+
+_begin()

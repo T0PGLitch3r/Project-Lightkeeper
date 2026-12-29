@@ -27,10 +27,13 @@ SWITCHES = "fly", "noclip", "fovon", "skate", "god", "ammo", "noturn"
 START = {**dict.fromkeys(SWITCHES, 0), "flyspeed": 18.0, "speed": 1.0, "fov": 95.0, "size": 1.0, "skatespeed": 24.0, "hud": 1, "whole": 1, "free": 1, "ride": 1,
          "forget": 0, "lift": 0, "fast": 0}  # the last two: buttons that a phone has for flying, up (1), down (-1) and faster
 CLIENTS = "fly", "noclip", "flyspeed", "speed", "fovon", "fov", "size", "skate", "skatespeed", "noturn", "whole", "lift", "fast", "free"  # up to the client
+PAD = False  # a console (embedded_entry.py): no keys either, but a controller
 TOUCH = False  # a phone (phone.py of the Android version): no keys to speak of
 ROOM = {}  # and there: kB of memory that stay free while the map loads (spare), and below which parts of it go again (least)
 KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free", "ride"  # and these stay after a restart
 LOADED = os.path.join(RUNTIME, "sdcard", "lightkeeper_world.json")  # what the client tells about the map (client/mods.py, report)
+OURS = "lightkeeper"  # how the half in the client marks its own messages (battlepass.cs_Recharge__CheckRechargeValid)
+WAITS, TRIES = 12.0, 8  # seconds until it is sent again if it does not answer, and how often
 SLOW = 0.3
 DEEP = 120.0  # so far below the ground of a mission he may go out of bounds
 FIRST = "Not in the first mission. Finish it, or press Skip the first mission"
@@ -178,6 +181,8 @@ class Mods:
         self.born = time.time()
         self.before = None  # where the player was before he let the menu take him somewhere
         self.heard = {}  # what the client knows
+        self.tried, self.since = 0, 0.0  # how often the client's half was sent, and when
+        self.alive, self.probed, self.wrong = False, False, ""  # what it has answered, and what went wrong the last time
         self.sure = 0.0  # until then a second press skips the first mission
 
     def on(self, name):
@@ -226,9 +231,17 @@ class Mods:
         if now < self.at or not session.settled or not getattr(session, "avatar_id", None):
             return
         self.at = now + 0.1
+        if self.sent and not self.alive and now > self.since + WAITS and self.tried < TRIES:
+            session.log(f"mods: no answer from the game (sent {self.tried} times, it {'ran' if self.probed else 'did not run'} the short test) {self.wrong}")
+            self.sent = False
         if not self.sent:
-            self.sent = self.send(client()["mod"])
-            self.heard = {}
+            try:
+                self.send(client()["probe"])
+                self.sent = self.send(client()["mod"])
+            except Exception as e:
+                self.wrong, self.at = f"{type(e).__name__}: {e}", now + WAITS
+                raise
+            self.heard, self.since, self.tried = {}, now, self.tried + bool(self.sent)
         if self.sent:
             wanted = {**{name: STATE[name] for name in CLIENTS}, "apart": self.scripted(), "ride": int(self.session.sparrow.social()), **ROOM}
             if self.heard != wanted:
@@ -262,6 +275,26 @@ class Mods:
             return False
         hotfix.send(self.session, [clientcode.body(tree, table)])
         return True
+
+    def answered(self, text):
+        """The half in the client says how it is: {"probe": 1} for the short test, {"alive": 1} when it runs, {"error": ...}."""
+        said = json.loads(text)
+        self.probed = True
+        if said.get("alive"):
+            if not self.alive:
+                self.session.log("mods: they run inside the game")
+            self.alive = True
+        if said.get("error"):
+            self.wrong = said["error"].strip().splitlines()[-1]
+            self.session.log(f"mods: inside the game: {said['error']}")
+
+    def troubles(self):
+        """For the menu, why what happens inside the game does not work; nothing if it does."""
+        lines = [f"Server: {said}" for name, (said, times) in self.session.failed.items() if times > 5]
+        if self.sent and not self.alive and time.monotonic() > self.since + 4.0 or not self.sent and self.wrong:
+            lines.append("Flying, size, view, speed and the FREE labels do not run in the game yet." + f" Try {self.tried} of {TRIES}.")
+            lines.append("Reason: " + (self.wrong or ("it started, but gave no answer" if self.probed else "the game did not run what it was sent")))
+        return lines
 
     def say(self, **what):
         """A message to the half in the client: LKM('{...}')."""
@@ -414,7 +447,12 @@ class Mods:
             self.session.teleport(*goal)
         elif name in ("ahead", "above"):
             self.before = self.spot()
-            self.say(do=["hop", 10, 0.5] if name == "ahead" else ["hop", 0, 10])
+            if self.alive:
+                self.say(do=["hop", 10, 0.5] if name == "ahead" else ["hop", 0, 10])
+            else:  # without the half in the client, as the trips do it
+                (x, y, z), yaw = self.session.position, self.session.yaw or 0.0
+                far, high = (10.0, 0.5) if name == "ahead" else (0.0, 10.0)
+                self.session.teleport((x + far * math.sin(yaw), y + high, z + far * math.cos(yaw)), yaw)
         elif name == "haven":
             self.visit(HAVEN)
         elif name == "sparrow":
@@ -513,7 +551,7 @@ class Mods:
 
         def keys(text, touch=""):
             """What is said about keys, and what a phone says instead."""
-            return touch if TOUCH else text
+            return touch if TOUCH or PAD else text
 
         def first():
             if s.beginner:
@@ -525,8 +563,11 @@ class Mods:
         add("page", "Move")
         if not hotfix.opnames():
             add("note", "runtime\\opmap.json is missing: run tools\\opmap.py. Without it only God mode, ammo and travelling work.")
+        for line in self.troubles():
+            add("note", line)
         add("head", "Flying")
-        switch("fly", "Fly", keys("F2. WASD, Space up, Ctrl down, Shift faster", "Steer with the stick. Up, down and faster are on the right"))
+        switch("fly", "Fly", "Left stick. D-pad up and down, hold L3 for faster" if PAD else keys("F2. WASD, Space up, Ctrl down, Shift faster. Controller: D-pad and L3",
+                                                                                                      "Steer with the stick. Up, down and faster are on the right"))
         switch("noclip", "Noclip", keys("F3. ") + "Fly through walls and floors. Switch it off in the open")
         add("slider", "flyspeed", "Flying speed", STATE["flyspeed"], 2, 70, 1, " m/s")
         add("head", "Sword skating")
@@ -549,6 +590,10 @@ class Mods:
         add("info", "map", "Map", f"{called(s.spaceno)} ({s.spaceno})" + (f", activity {s.dungeon}" if s.dungeon else ""))
         switch("hud", "Show it while playing")
         add("button", "reset", "Everything back to normal", keys("F9"))
+        if self.sent:
+            add("info", "inside", "Mods inside the game", "running" if self.alive else "waiting")
+        if self.alive and self.wrong:
+            add("note", "Last error in the game: " + self.wrong)
         add("page", "View")
         add("head", "Player size")
         add("slider", "size", "Size", STATE["size"], 0.2, 6, 0.1, "x")
@@ -558,7 +603,7 @@ class Mods:
         add("slider", "fov", "Field of view", STATE["fov"], 50, 150, 1, "°")
         add("head", "World speed")
         add("slider", "speed", "Speed", STATE["speed"], 0.1, 3, 0.05, "x")
-        add("button", "key_f7", "Slow motion", "on or off") if TOUCH else add("note", "F7 switches between slow motion and normal.")
+        add("button", "key_f7", "Slow motion", "on or off") if TOUCH or PAD else add("note", "F7 switches between slow motion and normal.")
         add("button", "normal", "Size, view and speed back to normal", "")
         add("page", "Cheats")
         switch("god", "God mode", keys("F4. ") + "Nothing hurts you, and falls bring you back")
