@@ -4,7 +4,7 @@
 #include <vulkan/vulkan.h>
 #include <stdbool.h>
 
-// menu.c: what is seen at x, y, as rows of B, G, R, A. NULL: nothing. Two of them: the menu and the line with the position
+// menu.c: what is seen at x, y, as rows of B, G, R, A. NULL: nothing. Three of them, the last on top: the menu, the line with the position and the keyboard
 void menu_picture(int which, int x, int y, int w, int h, const void *bits);
 
 void menu_vk_device(VkPhysicalDevice pd, VkDevice dev, VkInstance inst, PFN_vkGetInstanceProcAddr gipa, PFN_vkGetDeviceProcAddr gdpa);

@@ -35,6 +35,7 @@ add_executable(drloader
   src/menu.c
   src/menu_vk.c
   src/menu_font.c
+  src/keyboard.c
   src/menu_font.S
   src/text_input.c
   src/vulkan.c
@@ -109,14 +110,16 @@ foreach(PROPERTY COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LI
   set_target_properties(driver_guard_test PROPERTIES ${PROPERTY} "${VALUE}")
 endforeach()
 
-# A controller in the mod menu, and the menu in the picture of the game: cmake --build build/loader --target pad_menu_test menu_vk_test. See docs/gamepad.md.
+# A controller in the mod menu, and the menu in the picture of the game: cmake --build build/loader --target pad_menu_test menu_vk_test keyboard_test. See docs/gamepad.md.
 set(PAD_SOURCES ${TEST_SOURCES})
 list(REMOVE_ITEM PAD_SOURCES src/input.c)
 add_executable(pad_menu_test EXCLUDE_FROM_ALL tests/pad_menu_test.c ${PAD_SOURCES})
 set(PICTURE_SOURCES ${TEST_SOURCES})
 list(REMOVE_ITEM PICTURE_SOURCES src/window.c)
 add_executable(menu_vk_test EXCLUDE_FROM_ALL tests/menu_vk_test.c ${PICTURE_SOURCES})
-foreach(TEST pad_menu_test menu_vk_test)
+list(REMOVE_ITEM PAD_SOURCES src/text_input.c)
+add_executable(keyboard_test EXCLUDE_FROM_ALL tests/keyboard_test.c ${PAD_SOURCES})
+foreach(TEST pad_menu_test menu_vk_test keyboard_test)
   foreach(PROPERTY COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LIBRARIES)
     get_target_property(VALUE drloader ${PROPERTY})
     set_target_properties(${TEST} PROPERTIES ${PROPERTY} "${VALUE}")

@@ -22,7 +22,7 @@ For playing alone, against the server on your own computer or phone.
 | Scroll | LT, RT | L2, R2 |
 | Close | B | Circle |
 
-While it is open, the game sees nothing of the controller. Searching needs a keyboard.
+While it is open, the game sees nothing of the controller. Searching needs a keyboard; on the PS5 one appears on the screen when you choose the search.
 
 While it is closed (Windows): **F2** fly, **F3** noclip, **F4** God mode, **F5** save this spot, **F6** go to the last saved spot, **F7** slow motion,
 **F8** own field of view, **F9** everything back to normal. Flying: WASD, Space up, Ctrl down, Shift faster.

@@ -49,6 +49,18 @@ Backspace, W and E type instead of walking and shooting, Enter and Esc keep the 
 field, 22 characters turn it red, and START sends the typed name (`ReqCreateAvatar`). The keys were window messages, and
 the parameters of the field are the same as in 1.4.
 
+## With a controller (PS5)
+
+With `--embedded-server` or `--menu-in-picture` there may be no keyboard at all, so `loader/src/keyboard.c` shows one in the picture of the game while a field is open and a controller
+is connected. The console's own cannot be used: Playden opens it for its own screens only. The same one appears for the search of the mod menu.
+
+| D-pad, left stick | Cross / A | Square / X | Triangle / Y | L1 / LB | R1 / RB | R2 / RT, Options | Circle / B |
+|---|---|---|---|---|---|---|---|
+| choose a key | type it | delete | space | capitals: one, all, off | signs | done | close, with the text as it is |
+
+It sends `WM_CHAR`, Backspace, Enter and Esc to the window, so the field works as with a real keyboard, and a real one can be used at the same time. While it is open the game sees
+nothing of the controller. `loader/tests/keyboard_test.c` tests it without the game; it has not been tried on a PS5 yet.
+
 ## Tests outside the game
 
 A message-only Win32 window using the loader's window procedure and text queue passed an

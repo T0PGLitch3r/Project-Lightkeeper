@@ -5,6 +5,7 @@
 // one count per pending event.
 #include "common.h"
 #include "menu.h"
+#include "keyboard.h"
 #include "sony_pad.h"
 #include <windows.h>
 #include <xinput.h>
@@ -300,7 +301,7 @@ typedef struct {
     ULONGLONG next_poll, ready;
     XINPUT_VIBRATION sent;
     WORD before, eaten;  // the buttons the last time, and those that the game does not hear of until they are let go
-    bool eaten_triggers, was_open, page;
+    bool eaten_triggers, was_open, was_typing, page;
     int moving;          // the direction that is held in the menu, and when it counts again
     ULONGLONG again;
 } pad_state;
@@ -355,6 +356,67 @@ static void pad_events(int id, pad_state *p, XINPUT_GAMEPAD g, bool reset) {
     push(e);
 }
 
+// Where there is no other keyboard (menu_vk.c draws there): one for the controller, while a text field of the game or the search of the mod menu is open.
+// What is typed goes to the window as from a real one. The keys of docs/text_input.md.
+bool text_input_get(wchar_t *text, int n);
+void window_client_size(int *w, int *h);
+static pad_state *g_typist;  // the controller that types; another one may take over
+static void pad_stops_typing(pad_state *p) { if (p && g_typist == p) { keyboard_show(NULL, 0, 0, false, false); g_typist = NULL; } }
+static bool pad_keyboard(pad_state *p, XINPUT_GAMEPAD *g, bool playstation, ULONGLONG now) {
+    static bool in_menu;
+    wchar_t text[256];
+    const bool menu = g_menu_in_picture && menu_typing(text, 256), typing = menu || (g_menu_in_picture && !menu_is_open() && text_input_get(text, 256));
+    if (!typing) {
+        pad_stops_typing(g_typist);
+        p->was_typing = false;
+        return false;
+    }
+    if (!g_typist || menu != in_menu) { keyboard_open(text); LOGI("input: the keyboard for the controller, for %s", menu ? "the mod menu" : "a text field of the game"); }
+    in_menu = menu;
+    if (!g_typist) g_typist = p;
+    const WORD b = g->wButtons, fresh = p->was_typing ? b & ~p->before : 0;
+    const bool end = g->bRightTrigger > 100, end_before = p->eaten_triggers;
+    const int x = g->sThumbLX, y = g->sThumbLY, far_ = 18000;
+    const bool upright = abs(y) > abs(x);
+    enum { NONE = -1 };
+    int m = b & XINPUT_GAMEPAD_DPAD_UP || (upright && y > far_) ? KEYS_UP : b & XINPUT_GAMEPAD_DPAD_DOWN || (upright && y < -far_) ? KEYS_DOWN :
+            b & XINPUT_GAMEPAD_DPAD_LEFT || (!upright && x < -far_) ? KEYS_LEFT : b & XINPUT_GAMEPAD_DPAD_RIGHT || (!upright && x > far_) ? KEYS_RIGHT :
+            b & XINPUT_GAMEPAD_X ? KEYS_ERASE : NONE;  // these go on while they are held
+    int todo[8], n = 0;
+    if (!p->was_typing) { p->moving = m; p->again = UINT64_MAX; }
+    else {
+        if (m != p->moving || (m != NONE && now >= p->again)) {
+            if (m != NONE) todo[n++] = m;
+            p->again = now + (m != p->moving ? 400 : 90);
+            p->moving = m;
+        }
+        static const struct { WORD mask; int what; } once[] = { { XINPUT_GAMEPAD_A, KEYS_PRESS }, { XINPUT_GAMEPAD_Y, KEYS_SPACE }, { XINPUT_GAMEPAD_LEFT_SHOULDER, KEYS_CAPITALS },
+            { XINPUT_GAMEPAD_RIGHT_SHOULDER, KEYS_SIGNS }, { XINPUT_GAMEPAD_START, KEYS_DONE }, { XINPUT_GAMEPAD_B, KEYS_CLOSE } };
+        for (size_t i = 0; i < _countof(once); i++) if (fresh & once[i].mask) todo[n++] = once[i].what;
+        if (end && !end_before) todo[n++] = KEYS_DONE;
+    }
+    if (n) g_typist = p;
+    HWND w = window_hwnd();
+    for (int i = 0; i < n; i++) {
+        const int c = keyboard_press(todo[i]);
+        if (c > 0) PostMessageW(w, WM_CHAR, (WPARAM)c, 1);
+        else if (c == TYPED_ERASE) { if (menu) menu_pad(PAD_ERASE, playstation); else { PostMessageW(w, WM_KEYDOWN, VK_BACK, 1); PostMessageW(w, WM_KEYUP, VK_BACK, (LPARAM)0xC0000001); } }
+        else if (c < 0) {
+            if (menu) menu_pad(PAD_TYPED, playstation);
+            else { const WPARAM k = c == TYPED_DONE ? VK_RETURN : VK_ESCAPE; PostMessageW(w, WM_KEYDOWN, k, 1); PostMessageW(w, WM_KEYUP, k, (LPARAM)0xC0000001); }
+            break;
+        }
+    }
+    p->was_typing = true;
+    p->before = b;
+    p->eaten = b;
+    p->eaten_triggers = end;
+    p->was_open = menu; p->page = false;
+    if (g_typist == p) { int cw, ch; window_client_size(&cw, &ch); keyboard_show(text, cw, ch, menu, playstation); }
+    *g = (XINPUT_GAMEPAD){ 0 };
+    return true;
+}
+
 // The mod menu (menu.c): LB+R3, on a controller of PlayStation L1+R3. While it is open the game sees a controller with nothing pressed.
 static void pad_menu(pad_state *p, XINPUT_GAMEPAD *g, bool playstation, ULONGLONG now) {
     const WORD both = XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_THUMB, b = g->wButtons, fresh = b & ~p->before;
@@ -389,7 +451,7 @@ static void pad_menu(pad_state *p, XINPUT_GAMEPAD *g, bool playstation, ULONGLON
         }
     }
     p->was_open = true;
-    p->eaten |= b;
+    p->eaten = b;
     p->eaten_triggers = true;
     *g = (XINPUT_GAMEPAD){ 0 };
 }
@@ -498,6 +560,7 @@ static DWORD WINAPI poll_pads(void *arg) {
                     pad_events(id, p, (XINPUT_GAMEPAD){0}, true);
                     update_motors(id, p, now, false, set);
                     gamepad_disconnect(id);
+                    pad_stops_typing(p);
                     *p = (pad_state){0};
                 }
                 p->next_poll = now + 1000;
@@ -516,7 +579,8 @@ static DWORD WINAPI poll_pads(void *arg) {
             if (now < p->ready) continue;
             if (focus) {
                 if (fake) scripted_pad(&s.Gamepad, now);
-                pad_menu(p, &s.Gamepad, g_menu_in_picture || (sony && !id), now);
+                const bool playstation = g_menu_in_picture || (sony && !id);
+                if (!pad_keyboard(p, &s.Gamepad, playstation, now)) pad_menu(p, &s.Gamepad, playstation, now);
                 pad_events(id, p, s.Gamepad, false);
             } else if (focused) { pad_events(id, p, (XINPUT_GAMEPAD){0}, true); p->before = 0xFFFF; }  // what is held on the way back is not new
         }

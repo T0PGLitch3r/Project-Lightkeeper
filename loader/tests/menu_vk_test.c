@@ -3,6 +3,7 @@
 #define main draw_size_main
 #include "draw_size_test.c"
 #undef main
+#include "../src/keyboard.h"
 extern int g_net_server_port;
 static VkExtent2D W;
 static void look(const char *name) {
@@ -48,10 +49,25 @@ int main(int argc, char **argv) {
     look("used");
     press(PAD_NEXT_PAGE); press(PAD_DOWN); press(PAD_RIGHT);
     look("next");
+    keyboard_open(L"");
+    keyboard_press(KEYS_PRESS);
+    keyboard_show(L"Jiang", w, h, true, true);
+    look("keyboard over the menu");
+    CHECK(covered(60, 60) && covered(w - 40, h - 40));
     press(PAD_BACK);
     CHECK(!menu_is_open());
     look("closed again");
     CHECK(!covered(60, 60) && !covered(30, 200));
+    keyboard_press(KEYS_DOWN);
+    keyboard_show(L"Yoren", w, h, false, true);
+    look("keyboard");
+    CHECK(covered(w / 2, h - 40) && !covered(20, h - 200));
+    keyboard_press(KEYS_SIGNS);
+    keyboard_show(L"Yoren", w, h, false, false);
+    look("signs");
+    keyboard_show(NULL, 0, 0, false, false);
+    look("no keyboard");
+    CHECK(!covered(w / 2, h - 100));
     printf("%d complaints of the validation layer\nmenu in the picture: ok\n", complaints);
     OK(VK(vkDeviceWaitIdle)(dev));
     VK(vkDestroySwapchainKHR)(dev, sc, NULL);

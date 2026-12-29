@@ -92,6 +92,19 @@ bool text_input_active(void) {
     return active;
 }
 
+// What is in the field, for the keyboard of a controller (input.c); false if none is open
+bool text_input_get(wchar_t *text, int n) {
+    AcquireSRWLockShared(&g_lock);
+    bool active = g_active;
+    if (active && !MultiByteToWideChar(CP_UTF8, 0, g_text, -1, text, n)) {  // too long: its end
+        size_t from = g_len > (size_t)n - 1 ? g_len - (size_t)n + 1 : 0;
+        while (((unsigned char)g_text[from] & 0xC0) == 0x80) from++;
+        if (!MultiByteToWideChar(CP_UTF8, 0, g_text + from, -1, text, n)) text[0] = 0;
+    }
+    ReleaseSRWLockShared(&g_lock);
+    return active;
+}
+
 static size_t text_utf8(uint32_t c, char out[4]) {
     if (c < 0x80) { out[0] = (char)c; return 1; }
     if (c < 0x800) { out[0] = (char)(0xC0 | c >> 6); out[1] = (char)(0x80 | (c & 0x3F)); return 2; }

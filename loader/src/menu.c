@@ -156,6 +156,7 @@ static int g_w, g_h;        // of the menu, in pixels
 static int g_page, g_focus = -1, g_hover = -1, g_drag = -1;
 static float g_scroll, g_full;   // in units
 static wchar_t g_search[40];
+static volatile LONG g_typing;  // a controller has chosen the search: input.c shows a keyboard
 static POINT g_at = { 24, 24 };  // from the corner of the game's picture
 static bool g_moving; static POINT g_grip;
 static struct { char id[64]; float v; ULONGLONG until; } g_mine[8];  // what the player has just changed: the server may not know yet
@@ -405,7 +406,7 @@ static void use(int i) {
     if (r->kind == TOGGLE) { r->v = !r->v; changed(r); }
     else if (r->kind == BUTTON || r->kind == GO) tell(r->id, "press");
 }
-static void turn(int page) { if (g_model && g_model->pages) { g_page = (page + g_model->pages) % g_model->pages; g_scroll = 0; g_focus = g_hover = g_drag = -1; g_search[0] = 0; } }
+static void turn(int page) { g_typing = 0; if (g_model && g_model->pages) { g_page = (page + g_model->pages) % g_model->pages; g_scroll = 0; g_focus = g_hover = g_drag = -1; g_search[0] = 0; } }
 static void step_focus(int by) {
     if (!g_model) return;
     int i = g_focus;
@@ -419,6 +420,7 @@ static void step_focus(int by) {
 static void open_menu(bool on) {
     if (on == menu_is_open()) return;
     InterlockedExchange(&g_open, on);
+    g_typing = 0;
     g_drag = -1; g_moving = false;
     menu_game_input(!on);
     SetEvent(g_wake);
@@ -461,14 +463,22 @@ static void take(model *m) {  // from the server: the player stays where he is i
 
 static void key(unsigned vk, bool repeat);
 static void pad(int what, bool playstation) {
-    static const unsigned char keys[] = { [PAD_UP] = VK_UP, [PAD_DOWN] = VK_DOWN, [PAD_LEFT] = VK_LEFT, [PAD_RIGHT] = VK_RIGHT, [PAD_USE] = VK_RETURN, [PAD_BACK] = VK_ESCAPE, [PAD_PAGE_UP] = VK_PRIOR, [PAD_PAGE_DOWN] = VK_NEXT };
+    static const unsigned char keys[] = { [PAD_UP] = VK_UP, [PAD_DOWN] = VK_DOWN, [PAD_LEFT] = VK_LEFT, [PAD_RIGHT] = VK_RIGHT, [PAD_USE] = VK_RETURN, [PAD_BACK] = VK_ESCAPE, [PAD_PAGE_UP] = VK_PRIOR, [PAD_PAGE_DOWN] = VK_NEXT, [PAD_ERASE] = VK_BACK };
     g_pad = playstation ? 2 : 1;
     if (what == PAD_MENU) open_menu(!g_open);
     else if (!g_open) return;
+    else if (what == PAD_TYPED) g_typing = 0;
+    else if (what == PAD_USE && g_menu_in_picture && g_model && g_focus >= 0 && g_model->rows[g_focus].kind == SEARCH) g_typing = 1;
     else if (what == PAD_LAST_PAGE || what == PAD_NEXT_PAGE) turn(g_page + (what == PAD_NEXT_PAGE ? 1 : -1));
     else key(keys[what], false);
     if (g_open && g_focus < 0) step_focus(1);  // there is no mouse to point with
     if (g_open) redraw();
+}
+bool menu_typing(wchar_t *text, int n) {
+    if (!g_open || !g_typing) return false;
+    wcsncpy(text, g_search, n - 1);  // of the thread of the window: at worst a letter late
+    text[n - 1] = 0;
+    return true;
 }
 void menu_pad(int what, bool playstation) { if (g_menu) PostMessageW(g_menu, WM_PAD, (WPARAM)what, playstation); }
 
