@@ -67,4 +67,8 @@ python3 -I tools/release.py out --loader out/drloader.exe --launcher launcher/ta
 LK_KEYSTORE=... android/app/build.sh out/Lightkeeper.apk        # android/README.md says what comes before
 ```
 
+`Lightkeeper-PS5-playden.zip` is for the folder of the Windows version ([`setup_ps5.md`](setup_ps5.md)). It has `build/loader/drloader-ps5.exe`, `server/embedded_entry.py` and
+`PS5-START.txt`, which is step 3 of that guide with its arguments. `drloader-ps5.exe` is the same program as `drloader.exe`, built as above; it has a name of its own so that it does not take
+the place of an older `drloader.exe` without `--embedded-server`.
+
 The version is in `launcher/Cargo.toml` and in `android/app/java/AndroidManifest.xml`, whose `versionCode` has to grow with every release of the app. The key of the app is not in the repository.

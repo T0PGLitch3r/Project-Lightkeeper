@@ -1,9 +1,9 @@
 <p align="center"><img src="docs/images/banner.webp" alt="Lightkeeper" width="100%"></p>
 
-# Project Lightkeeper: Windows and Android
+# Project Lightkeeper: Windows, Android and PS5
 
-Play your own copy of **Destiny: Rising** (NetEase, Android) offline: as a normal program on Windows, or on an Android phone. NetEase
-[closes the servers](docs/setup_windows.md) on 21 February 2027. Here a small server on your own computer or phone takes their place, so the game stays playable.
+Play your own copy of **Destiny: Rising** (NetEase, Android) offline: as a normal program on Windows, on an Android phone, or on a jailbroken PS5. NetEase
+[closes the servers](docs/setup_windows.md) on 21 February 2027. Here a small server on your own computer, phone or console takes their place, so the game stays playable.
 
 | | |
 |---|---|
@@ -23,6 +23,7 @@ Please do not ask for it or post links to it.
 |---|---|
 | **Windows** | [`docs/setup_windows.md`](docs/setup_windows.md): copy your game out of MuMu Player with one click, press *Prepare* once, then *Play* |
 | **Android** | [`docs/setup_android.md`](docs/setup_android.md): set up Windows first, copy one folder to the phone, install the app |
+| **PS5** | [`docs/setup_ps5.md`](docs/setup_ps5.md): set up Windows first, copy the folder to a jailbroken PS5 and start it with [Playden](https://github.com/leolobato/playden-ps5) |
 
 In short, for Windows:
 
@@ -34,14 +35,15 @@ In short, for Windows:
 ## What this edition adds
 
 - **Android:** an app that runs the game and the server on the phone itself, without root ([`android/`](android/README.md)). A first test version, made on a Pixel 10.
-- **A mod menu** on both: fly, noclip, teleport, field of view, speed of the world, God mode, all activities, no borders ([`docs/mod_menu.md`](docs/mod_menu.md)).
+- **PS5:** runs on a jailbroken console through Playden, with the game and the server in one program ([`docs/setup_ps5.md`](docs/setup_ps5.md)). Tried on one PS5.
+- **A mod menu** on Windows and Android: fly, noclip, teleport, field of view, speed of the world, God mode, all activities, no borders ([`docs/mod_menu.md`](docs/mod_menu.md)).
 - **A free store:** everything costs nothing, and no payment service is ever asked ([`docs/store.md`](docs/store.md)).
 - **The whole map** stays loaded when you are out of bounds.
 - **AMD:** a way around a driver fault that closed the game on Radeon RX 9000 cards ([`docs/driver_guard.md`](docs/driver_guard.md)).
 - **An easier start:** one click copies the game from MuMu, and another makes the folder for the phone.
 
 It is a modified version of the original, from 29 December 2026. Please do not report problems with this edition to KIexster's project.
-What follows is about both.
+What follows is about both projects.
 
 ## How it works
 

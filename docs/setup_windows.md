@@ -49,7 +49,7 @@ Press **Play**. From now on that is all, and it works without the internet.
 
 - **F1** or **Insert** opens the mod menu: fly, teleport, field of view, a free store and more. See [`mod_menu.md`](mod_menu.md).
 - The pages **Graphics** and **Settings** of the launcher have the resolution, upscaling and the controls. **Saves** makes backups.
-- For your phone, go on with [`setup_android.md`](setup_android.md).
+- For your phone, go on with [`setup_android.md`](setup_android.md), and for a jailbroken PS5 with [`setup_ps5.md`](setup_ps5.md).
 
 ## If something goes wrong
 

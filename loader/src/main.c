@@ -18,6 +18,7 @@ void stub_report(void);
 void stub_list_all(FILE *f);
 bool apk_open(const char *path);
 int android_run(elf_lib *game, int seconds, int width, int height, bool fullscreen);
+bool embedded_server_start(const char *root, const char *runtime, int port);
 
 static void usage(void) {
     fprintf(stderr,
@@ -25,6 +26,7 @@ static void usage(void) {
             "         [--log-level 0-4] [--no-init] [--no-run] [--run-seconds N (0 = until closed)]\n"
             "         [--width W] [--height H] [--draw-size WxH] [--fullscreen | --hidden] [--touch-keys | --mouse] [--perf] [--walk FROM,TO] [--no-prefetch]\n"
             "         [--upscale MODE] [--upscale-next MODE (repeatable)] [--sharpen] [--render-option NAME=VALUE (repeatable)] [--frame-generation] [--dump-frame SEC] [lib.so ...]\n"
+            "         [--embedded-server PROJECT_ROOT --server PORT] (optional bundled Python host)\n"
             "  default libraries: libNgSocialNet.so libGame.so (dependencies first)\n");
 }
 
@@ -43,6 +45,7 @@ int main(int argc, char **argv) {
     bool run_init = true, run_app = true;
     int run_seconds = 30, width = 0, height = 0;  // 0: not given
     bool fullscreen = false;
+    const char *embedded_root = NULL;
     const char *break_sym = NULL, *probe_at = NULL;
     const char *trace_at[32]; int ntrace = 0;
     for (int i = 1; i < argc; i++) {
@@ -91,6 +94,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--driver-guard")) { extern bool g_guard_any; g_guard_any = true; }
         else if (!strcmp(argv[i], "--amd-llpc")) { extern bool g_guard_llpc; g_guard_llpc = true; }
         else if (!strcmp(argv[i], "--trace-vk")) { extern unsigned char g_vk_trace; g_vk_trace = 1; }
+        else if (!strcmp(argv[i], "--embedded-server") && i + 1 < argc) embedded_root = argv[++i];
         else if (!strcmp(argv[i], "--server") && i + 1 < argc) { extern int g_net_server_port; g_net_server_port = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--test-audio")) { int audio_selftest(void); return audio_selftest(); }
         else if (!strcmp(argv[i], "--pad")) {
@@ -142,6 +146,13 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (!g_opt.lib_dir[0] || !g_opt.data_root[0]) { usage(); return 2; }
+    if (embedded_root) {
+        extern int g_net_server_port;
+        if (!run_init || !run_app || g_net_server_port < 1 || g_net_server_port > 65535) {
+            fprintf(stderr, "--embedded-server requires --server PORT and a normal game run\n");
+            return 2;
+        }
+    }
     if (!nlibs) { libs[nlibs++] = "libNgSocialNet.so"; libs[nlibs++] = "libGame.so"; }
 
     CreateDirectoryA(g_opt.data_root, NULL);
@@ -149,6 +160,10 @@ int main(int argc, char **argv) {
     snprintf(logpath, sizeof logpath, "%s\\drloader.log", g_opt.data_root);
     log_init(logpath);
     crash_install();
+    if (embedded_root) {
+        extern int g_net_server_port;
+        if (!embedded_server_start(embedded_root, g_opt.data_root, g_net_server_port)) return 1;
+    }
     LOGI("drloader - lib dir %s, data root %s%s", g_opt.lib_dir, g_opt.data_root, g_opt.strict ? ", strict" : "");
 
     ctype_shim_init();
