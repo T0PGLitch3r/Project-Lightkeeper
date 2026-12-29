@@ -34,6 +34,7 @@ KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free", "ride"  # and th
 LOADED = os.path.join(RUNTIME, "sdcard", "lightkeeper_world.json")  # what the client tells about the map (client/mods.py, report)
 OURS = "lightkeeper"  # how the half in the client marks its own messages (battlepass.cs_Recharge__CheckRechargeValid)
 WAITS, TRIES = 12.0, 8  # seconds until it is sent again if it does not answer, and how often
+MADE = 2  # which kind of book the client writes: 2 has the weapons, perks, mods and artifacts, too
 SLOW = 0.3
 DEEP = 120.0  # so far below the ground of a mission he may go out of bounds
 FIRST = "Not in the first mission. Finish it, or press Skip the first mission"
@@ -178,6 +179,7 @@ def swords():
 class Mods:
     def __init__(self, session):
         self.session, self.sent, self.at, self.asked = session, False, 0.0, 0.0
+        self.asks = 0
         self.born = time.time()
         self.before = None  # where the player was before he let the menu take him somewhere
         self.heard = {}  # what the client knows
@@ -247,7 +249,7 @@ class Mods:
             if self.heard != wanted:
                 self.heard = wanted
                 self.say(**wanted)
-            if not book():
+            if book().get("made") != MADE and self.asks < 4:  # it may not be able to write them down
                 self.learn(now)
         if self.on("ammo"):
             self.load()
@@ -266,8 +268,9 @@ class Mods:
             for old in (book, places, pins, activities):
                 old.cache_clear()
         elif now > self.asked + 20:
-            self.asked = now
-            self.say(do=["names"])
+            import loadouts
+            self.asked, self.asks = now, self.asks + 1
+            self.say(do=["names", MADE, loadouts.words()])
 
     def send(self, tree):
         table = hotfix.opnames()
@@ -434,6 +437,8 @@ class Mods:
                 tell("Everything in the store is free" if STATE[name] else "The store has its prices again")
             return None
         what, _, rest = name.partition("_")
+        if what == "lo":
+            return self.session.loadouts.change(rest, value)
         if name == "reset":
             self.reset()
         elif name == "normal":
@@ -615,6 +620,8 @@ class Mods:
         add("note", "Pick one: it goes into your inventory for good, and into your power slot.")
         for title, item in swords():
             add("go", f"sword_{item}", title, "")
+        add("page", "Loadout")
+        s.loadouts.rows(add)
         add("page", "Teleport")
         first()
         add("button", "save", "Save this spot", keys("F5"))

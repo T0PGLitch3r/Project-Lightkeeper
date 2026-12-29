@@ -650,9 +650,9 @@ class Rewards:
         levels = [int(level) for level in combat.table("WeaponLevelAttr").get("3", {"1": {}})]
         return max(n for n in levels if n <= max(1, self.session.avatar.get("teamLevel", 1)))
 
-    def add_record(self, bag, item, gear, perks=None):
+    def add_record(self, bag, item, gear, perks=None, exact=False):
         saved, name, grids, _ = RECORDS[bag]
-        if bag == ARTIFACT:
+        if bag == ARTIFACT and not exact:
             item = self.session.artifacts.granted(item)
         record = {WEAPON: new_weapon, ARTIFACT: new_artifact, MOD: lambda item, gear: new_mod(item),
                   GEM: lambda item, gear: emanare.new_gem(item), STONE: lambda item, gear: enchant.new_stone(item)}[bag](item, gear)

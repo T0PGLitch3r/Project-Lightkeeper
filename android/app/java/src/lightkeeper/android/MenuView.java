@@ -137,6 +137,7 @@ final class MenuView extends View {
         }
     }
     private static boolean has(String t, String part) { return t.toLowerCase(Locale.ROOT).contains(part.toLowerCase(Locale.ROOT)); }
+    private boolean searchable(Model m) { for (Row r : m.rows) if (r.page == page && r.kind == SEARCH) return true; return false; }
     private List<Row> shown() {
         List<Row> out = new ArrayList<>();
         Row head = null;
@@ -379,6 +380,7 @@ final class MenuView extends View {
     void take(Model m) {
         long now = SystemClock.uptimeMillis();
         String held = pressed == null ? null : pressed.kind + pressed.id;
+        if (searchable(model) != searchable(m)) { search = ""; scroll = 0; }  // the page shows another list now (server/loadouts.py)
         model = m;
         pressed = null;
         if (page >= m.pages.size()) turn(0);

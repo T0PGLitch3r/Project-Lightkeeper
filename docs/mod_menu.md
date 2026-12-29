@@ -40,6 +40,19 @@ sliders, the whole map, the Sparrow in social spaces and the free store stay aft
   with `runtime/opmap.json`, which the player's own copy of the game gives. Nothing of the game is changed on the disk.
 - `loader/src/menu.c` draws it on Windows (a layered window over that of the game; with `--menu-in-picture`, and always with `--embedded-server`, into the picture of the game: `menu_vk.c`), and `Overlay.java` and `MenuView.java` on Android. Both ask `GET http://drloader.local/mods`.
 
+### Loadouts
+
+The page *Loadout* (`server/loadouts.py`) changes what you wear, from anywhere outside the first mission and races:
+
+* the character, and his primary and power weapon: one of yours, or any of the game. One that you do not have is yours for good then;
+* its gear level, stars, perks (only those that this weapon can have) and three mods;
+* the four artifacts, or the best ones that you own and no other character wears.
+
+*Save what I wear now* keeps all of that, up to 40 times, in the save of your character. Picking a saved one puts it on: character, weapons with the perks and mods
+that they had, artifacts. If something of it has been dismantled, it says so and puts on the rest.
+
+The changes go the way of the game's own inventory, so the game shows them everywhere. The names come from the client, which writes them down once.
+
 ### When something does not run
 
 The half in the client answers the server (`Mods.answered`): that it runs, or what went wrong. Without an answer it is sent again, up to 8 times, and the page *Move*

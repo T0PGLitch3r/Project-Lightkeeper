@@ -72,6 +72,7 @@ import legacy
 import leviathan
 import mail
 import missions
+import loadouts
 import mods
 import nine
 import osiris
@@ -396,6 +397,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.weaponry = weaponry.Weaponry(self)
         self.conditions = conditions.Conditions(self)
         self.mods = mods.Mods(self)
+        self.loadouts = loadouts.Loadouts(self)
         self.failed = {}  # what a job said when it failed, and how often (work)
         self.prologue_init()
         self.avatar_id = None  # the player

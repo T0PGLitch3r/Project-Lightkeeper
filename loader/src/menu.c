@@ -286,7 +286,7 @@ static void draw_menu(void) {
     if (!g_model || !g_model->pages) { text(L"Waiting for the offline server...", (rectf){ 0, 0, w, h }, 14, false, MUTED, 1); return; }
     for (int k = 0; k < g_model->pages; k++) {
         rectf t = tab(k);
-        text(g_model->page[k], t, 13.5f, true, k == g_page ? TEXT : MUTED, 1);
+        text(g_model->page[k], t, g_model->pages > 6 ? 11.5f : 13.5f, true, k == g_page ? TEXT : MUTED, 1);
         if (k == g_page) round_((rectf){ t.x + 10, t.y + t.h - 5, t.w - 20, 3 }, 1.5f, BLUE, 0);
     }
     rectf v = view();
@@ -434,6 +434,7 @@ static int row_at(float x, float y) {
 }
 static void slide_to(float x) { rectf r; if (place_of(g_drag, &r)) { rectf t = track(r); row *w = &g_model->rows[g_drag]; set_slider(w, w->lo + limit((x - t.x) / t.w, 0, 1) * (w->hi - w->lo)); } }
 
+static bool searchable(const model *m) { for (int i = 0; m && i < m->n; i++) if (m->rows[i].page == g_page && m->rows[i].kind == SEARCH) return true; return false; }
 static void take(model *m) {  // from the server: the player stays where he is in the menu
     char focus[64] = "", drag[64] = "";
     ULONGLONG now = GetTickCount64();
@@ -446,6 +447,7 @@ static void take(model *m) {  // from the server: the player stays where he is i
     LONG flying = 0;
     for (int i = 0; i < m->n; i++) if (m->rows[i].kind == TOGGLE && m->rows[i].v && (!strcmp(m->rows[i].id, "fly") || !strcmp(m->rows[i].id, "noclip"))) flying = 1;
     InterlockedExchange(&g_flying, flying);
+    if (g_model && searchable(g_model) != searchable(m)) { g_search[0] = 0; g_scroll = 0; }  // the page shows another list now (server/loadouts.py)
     drop(g_model); g_model = m;
     g_focus = g_drag = g_hover = -1;
     for (int i = 0; i < m->n; i++) {

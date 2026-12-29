@@ -646,11 +646,11 @@ def _install():
         to.y = to.y + up
         p.translation = p.instance.Translation + to
 
-    def names():
+    def names(made, more):
         """What the places, activities and swords are called in the player's language, for the lists of the menu."""
         import MPatch
         import Public.Localize as Localize
-        asked, book = set(), Localize.LocalizeManager.Instance()
+        asked, book = {*more}, Localize.LocalizeManager.Instance()
 
         def key(text):
             text = str(text) if text else ""
@@ -666,10 +666,10 @@ def _install():
             number = str(MPatch.MurmurHash(tid))
             if number in asked:
                 words[number] = text
-        found["words"] = words
+        found["words"], found["made"] = words, made
         save("/sdcard/lightkeeper_names.json", json.dumps(found))
 
-    DO = {"hop": hop, "names": lambda p: names()}
+    DO = {"hop": hop, "names": lambda p, *what: names(*what)}
 
     # ---- ten or a hundred times a second ----
     def step(dt=0.0):
