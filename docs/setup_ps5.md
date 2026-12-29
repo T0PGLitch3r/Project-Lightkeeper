@@ -15,12 +15,12 @@ It has no game files in it. You need your **own copy of Destiny: Rising**, as on
 ## 1. Add the PS5 files on the PC
 
 1. On the [releases page](../../../releases), download **`Lightkeeper-PS5-playden.zip`**.
-2. Extract it **into** your Lightkeeper folder. It adds these and replaces nothing:
+2. Extract it **into** your Lightkeeper folder. Let it replace the files of `server`:
 
 | File | What it is |
 |---|---|
 | `build\loader\drloader-ps5.exe` | The program that Playden starts. The normal `drloader.exe` stays as it is |
-| `server\embedded_entry.py` | Starts the server inside it |
+| `server\` | The server with the mods, of the same version. `embedded_entry.py` in it starts it inside that program |
 | `PS5-START.txt` | The arguments of step 3, to copy |
 
 ## 2. Copy the folder to the PS5
@@ -49,6 +49,10 @@ the files themselves have arrived.
 
 If your folder has another name or place, change it in all five paths. `Z:` is the root of the console's files.
 
+## Updating
+
+Close the game and copy the folders `build` and `server` of the new zip over those in `/data/playden-import/Lightkeeper`. Both are needed. Your save is not touched.
+
 ## 4. Play
 
 Start it in Playden. The server needs some seconds before the game appears.
@@ -68,6 +72,7 @@ Start it in Playden. The server needs some seconds before the game appears.
 | `expected bundled python/python.exe, python314.dll and server/embedded_entry.py` | One of these three is not in the folder, or the path after `--embedded-server` is wrong |
 | `embedded server: not ready` | The server did not start within a minute. The log of Playden has the error of Python |
 | `cannot open … base.apk` | The path after `--apk` is wrong, or `dump` was not copied |
+| Flying, size, view or the FREE labels do nothing | Mod menu, page **Move**: `Mods inside the game` near the end should say `running` about half a minute after you are in Haven. If not, the top of the page says why |
 | Haven is empty, no first mission | **Prepare** was not run on the PC, or the folder `runtime` was not copied |
 
 When all is well, the log has `embedded server: TCP and UDP ready on loopback port 47000`.
