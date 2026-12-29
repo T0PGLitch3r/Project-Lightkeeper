@@ -59,7 +59,7 @@ is connected. The console's own cannot be used: Playden opens it for its own scr
 | choose a key | type it | delete | space | capitals: one, all, off | signs | done | close, with the text as it is |
 
 It sends `WM_CHAR`, Backspace, Enter and Esc to the window, so the field works as with a real keyboard, and a real one can be used at the same time. While it is open the game sees
-nothing of the controller. `loader/tests/keyboard_test.c` tests it without the game; it has not been tried on a PS5 yet.
+nothing of the controller. `loader/tests/keyboard_test.c` tests it without the game, and it was used on a PS5 for the name of a character on 2026-12-29.
 
 ## Tests outside the game
 
