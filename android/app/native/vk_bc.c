@@ -599,6 +599,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_QueueSubmit(VkQueue q, uint32_t n, const
     return real.QueueSubmit(q, n, si, fence);
 }
 
+// ---- pictures shown, for the line at the bottom of the screen (Overlay.java) ----
+atomic_uint g_frames;
+static PFN_vkQueuePresentKHR real_present;
+static VKAPI_ATTR VkResult VKAPI_CALL h_QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *i) { g_frames++; return real_present(q, i); }
+
 // ---- the device ----
 static VKAPI_ATTR VkResult VKAPI_CALL h_CreateInstance(const VkInstanceCreateInfo *ci, const VkAllocationCallbacks *a, VkInstance *out) {
     VkResult r = real_CreateInstance(ci, a, out);
@@ -680,7 +685,7 @@ void *vk_bc_hook(const char *name, void *fn) {
         HOOK(CreateImage), HOOK(DestroyImage), HOOK(CreateImageView), HOOK(CmdCopyBufferToImage), HOOK(CmdCopyImage), HOOK(MapMemory),
         HOOK(UnmapMemory), HOOK(FreeMemory), HOOK(BindBufferMemory), HOOK(DestroyBuffer), HOOK(AllocateCommandBuffers),
         HOOK(FreeCommandBuffers), HOOK(BeginCommandBuffer), HOOK(ResetCommandBuffer), HOOK(ResetCommandPool), HOOK(DestroyCommandPool),
-        HOOK(CmdExecuteCommands), HOOK(QueueSubmit),
+        HOOK(CmdExecuteCommands), HOOK(QueueSubmit), HOOK_AS(QueuePresentKHR, QueuePresentKHR, real_present),
     };
     // Ways past the functions above. The game is not known to use them; the log tells if it asks.
     static const char *const past[] = { "vkQueueSubmit2", "vkQueueSubmit2KHR", "vkCmdCopyBufferToImage2", "vkCmdCopyBufferToImage2KHR", "vkCopyMemoryToImageEXT",

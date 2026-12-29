@@ -34,7 +34,7 @@ final class Overlay implements MenuView.Player {
     private final PadView pad;
     private final Map<View, WindowManager.LayoutParams> shown = new HashMap<>();
     private final android.os.Handler later = new android.os.Handler(android.os.Looper.getMainLooper());
-    private boolean open, playing;
+    private boolean open, playing, star = true;  // star: whether the button is there
 
     Overlay(Activity a, Asker k) {
         game = a;
@@ -47,7 +47,7 @@ final class Overlay implements MenuView.Player {
         height = Math.min(m.widthPixels, m.heightPixels);
         s = Math.min(m.density, height / 360f);  // the menu has to fit
         button = new ButtonView(a, s);
-        menu = new MenuView(a, s, this);
+        menu = new MenuView(a, s, this, false);
         hud = new HudView(a, s);
         pad = new PadView(a, s);
     }
@@ -74,7 +74,7 @@ final class Overlay implements MenuView.Player {
         try { windows.removeViewImmediate(v); } catch (RuntimeException e) { /* gone with the game's window */ }
     }
     private void arrange() {
-        if (playing && !open) show(button, buttonX(kept.getInt("x", px(83))), buttonY(kept.getInt("y", px(8))), px(ButtonView.SIZE), px(ButtonView.SIZE), true); else hide(button);
+        if (playing && !open && star) show(button, buttonX(kept.getInt("x", px(83))), buttonY(kept.getInt("y", px(8))), px(ButtonView.SIZE), px(ButtonView.SIZE), true); else hide(button);
         if (open) show(menu, px(44), px(8), px(MenuView.WIDTH), Math.min(height - px(16), px(560)), true); else hide(menu);
         if (playing && !open && !hud.text.isEmpty()) show(hud, (width - px(HudView.WIDTH)) / 2, height - px(30), px(HudView.WIDTH), px(24), false); else hide(hud);
         boolean fly = playing && !open && pad.flying;
@@ -104,10 +104,29 @@ final class Overlay implements MenuView.Player {
         playing = m.playing();
         if (!playing) open = false;
         menu.take(m);
-        hud.set(m.hud);
+        star = m.row("star") == null || m.on("star");
+        said = m.hud;
+        if (m.on("g_show") != counting) { counting = !counting; rate = ""; counted = 0; later.removeCallbacks(count); if (counting) later.post(count); }
+        hud.set(line());
         pad.set(m.on("fly") || m.on("noclip"), m.on("fast"));
         arrange();
     }
+
+    // ---- frames per second ----
+    private String said = "", rate = "";
+    private boolean counting;
+    private int frames;
+    private long counted;
+    private String line() { return rate.isEmpty() || said.isEmpty() ? rate + said : rate + "    " + said; }
+    private final Runnable count = new Runnable() { @Override public void run() {
+        if (!counting || courier == null) { counted = 0; counting = false; rate = ""; return; }
+        int f = Boot.frames();
+        long now = android.os.SystemClock.uptimeMillis();
+        if (counted > 0 && now > counted) { rate = Math.round((f - frames) * 1000f / (now - counted)) + " fps"; hud.set(line()); arrange(); }
+        frames = f;
+        counted = now;
+        later.postDelayed(this, 1000);
+    } };
 
     // ---- the server ----
     private Courier courier;

@@ -9,7 +9,7 @@ mkdir -p $W/classes $W/assets $W/srv/runtime $W/apk
 javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/classes $(find java/src -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning)" || true
 dalvik-exchange --dex --min-sdk-version=26 --output=$W/apk/classes.dex $W/classes
 cp $WORK/srv/python.zip $W/assets/
-cp server/phone.py $W/srv/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/
+cp server/{phone,pages}.py server/{settings,graphics}.json $W/srv/; cp server/settings.json $W/assets/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/
 cp $ROOT/LICENSE $ROOT/NOTICE.md $W/srv/
 (cd $W/srv; zip -q -r $W/assets/server.zip .)
 [ -d licences ] && cp -r licences $W/assets/

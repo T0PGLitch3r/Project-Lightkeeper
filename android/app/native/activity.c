@@ -280,3 +280,5 @@ PUBLIC void Java_lightkeeper_android_Boot_text(JNIEnv *env, jclass c, jstring s,
 }
 extern atomic_int g_battery, g_charging;
 PUBLIC void Java_lightkeeper_android_Boot_battery(JNIEnv *env, jclass c, jint percent, jboolean charging) { g_battery = percent; g_charging = charging; }
+extern atomic_uint g_frames;  // vk_bc.c
+PUBLIC jint Java_lightkeeper_android_Boot_frames(JNIEnv *env, jclass c) { return (jint)g_frames; }

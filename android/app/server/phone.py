@@ -6,7 +6,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "server"))
+sys.path[:0] = os.path.join(HERE, "server"), HERE
 GAME = "/sdcard/Lightkeeper/files"  # where the app keeps the game's files
 NOTHING = os.path.join("runtime", "nothing")
 
@@ -14,6 +14,7 @@ NOTHING = os.path.join("runtime", "nothing")
 def main():
     import drserver
     import mods
+    import pages
     import store
     drserver.DUMP_PATCH_DIR = os.path.join(GAME, "LocalData", "Patch")
     # the PC version keeps /sdcard in runtime
@@ -22,6 +23,7 @@ def main():
     mods.TOUCH = True
     mods.START["whole"] = mods.STATE["whole"] = 0  # a whole map may take more memory than a phone has
     mods.ROOM = {"spare": 800 << 10, "least": 500 << 10}
+    pages.attach()
     for name in ("recordings", "server_content"):
         os.makedirs(os.path.join("runtime", name), exist_ok=True)
     with open(NOTHING, "w"):

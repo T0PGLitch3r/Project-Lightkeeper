@@ -11,13 +11,17 @@ import android.widget.*;
 import java.io.*;
 import java.net.*;
 
-/** The first screen: gets the files ready, starts the server and then the game. */
+/** The first screen. Play gets the files ready, starts the server and then the game; Mods and Settings are what is on in it (Pages.java). */
 public final class Start extends Activity {
-    private static final int BACK = 0xFF0B1220, CARD = 0xFF141E30, TEXT = 0xFFE8EEF7, SOFT = 0xFF9FB0C8, GOLD = 0xFFE9C46A;
+    static final int BACK = 0xFF0B1220;
+    private static final int CARD = 0xFF141E30, TEXT = 0xFFE8EEF7, SOFT = 0xFF9FB0C8, GOLD = 0xFFE9C46A;
     private TextView title, text;
     private ProgressBar bar;
     private Button main, log;
     private Files files;
+    private View[] pages;
+    private Pages mods, graphics;
+    private TabsView tabs;
     private boolean busy, bound, ready;
     private String again;
     private final ServiceConnection server = new ServiceConnection() {
@@ -52,10 +56,29 @@ public final class Start extends Activity {
         ScrollView s = new ScrollView(this);
         s.setFillViewport(true);
         s.setBackgroundColor(BACK);
-        s.setFitsSystemWindows(true);
         s.addView(l);
-        setContentView(s);
+        mods = new Pages(this, files, Pages.MODS);
+        graphics = new Pages(this, files, Pages.GRAPHICS);
+        pages = new View[] { s, mods.view, graphics.view };
+        FrameLayout f = new FrameLayout(this);
+        int most = getResources().getDisplayMetrics().widthPixels > dp(600) ? dp(560) : ViewGroup.LayoutParams.MATCH_PARENT;  // a wide screen: not from edge to edge
+        for (View v : pages) f.addView(v, new FrameLayout.LayoutParams(v == s ? ViewGroup.LayoutParams.MATCH_PARENT : most, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER_HORIZONTAL));
+        tabs = new TabsView(this, getResources().getDisplayMetrics().density, new TabsView.Turner() { @Override public void turn(int to) { open(to); } });
+        LinearLayout all = new LinearLayout(this);
+        all.setOrientation(LinearLayout.VERTICAL);
+        all.setBackgroundColor(BACK);
+        all.setFitsSystemWindows(true);
+        all.addView(f, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        all.addView(tabs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(TabsView.HEIGHT)));
+        setContentView(all);
+        open(0);
     }
+    private void open(int page) {
+        for (int i = 0; i < pages.length; i++) pages[i].setVisibility(i == page ? View.VISIBLE : View.GONE);
+        tabs.set(page);
+        if (page == 1) mods.show(); else if (page == 2) graphics.show();
+    }
+    @Override public void onBackPressed() { if (tabs.page() > 0) open(0); else super.onBackPressed(); }
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private int wide() { return Math.min(dp(420), getResources().getDisplayMetrics().widthPixels - dp(48)); }
     private LinearLayout.LayoutParams with(int top, int width) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT); p.topMargin = top; return p; }
@@ -98,6 +121,7 @@ public final class Start extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        open(tabs.page());  // back from the game: something may have been changed there
         if (busy) return;
         if (files.learn()) again = "The game took this phone for an emulator and stopped. Lightkeeper has made a note of it: press Play once more.";
         if (!allowed()) { show("Lightkeeper", "The game's files are in the folder Lightkeeper on this phone. To read them, the app needs \"All files access\".", "Allow access", -2); return; }

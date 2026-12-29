@@ -10,14 +10,16 @@ import java.util.*;
  * The mod menu, as loader/src/menu.c draws it on a PC, but for fingers. The server says what is in it, as lines of text (server/mods.py):
  *   page|Name   head|Text   note|Text   info|id|Label|Text   toggle|id|Label|0 or 1|Hint   button|id|Label|Hint
  *   slider|id|Label|value|from|to|step|unit   search|Hint   go|id|Label|Hint   hud|Text   say|number|Text
+ *   choice|id|Label|number|Name;Name;...|Hint (only on a phone)
+ * The pages Mods and Settings of the app are one of these as well, without the head and the tabs (Pages.java).
  */
 final class MenuView extends View {
     interface Player { void tell(String id, String v); void close(); void search(String now); }
 
     // ---- what is in the menu ----
-    static final int HEAD = 0, NOTE = 1, INFO = 2, TOGGLE = 3, BUTTON = 4, SLIDER = 5, SEARCH = 6, GO = 7;
-    private static final List<String> KINDS = Arrays.asList("head", "note", "info", "toggle", "button", "slider", "search", "go");
-    static final class Row { int kind, page; String id = "", label = "", hint = "", unit = ""; float v, lo, hi, step; List<String> lines; }
+    static final int HEAD = 0, NOTE = 1, INFO = 2, TOGGLE = 3, BUTTON = 4, SLIDER = 5, SEARCH = 6, GO = 7, CHOICE = 8;
+    private static final List<String> KINDS = Arrays.asList("head", "note", "info", "toggle", "button", "slider", "search", "go", "choice");
+    static final class Row { int kind, page; String id = "", label = "", hint = "", unit = ""; float v, lo, hi, step; List<String> lines; String[] names; }
     static final class Model {
         final List<String> pages = new ArrayList<>();
         final List<Row> rows = new ArrayList<>();
@@ -47,6 +49,7 @@ final class MenuView extends View {
             r.label = f[2];
             if (r.kind == TOGGLE) { r.v = number(f[3]); r.hint = f[4]; }
             else if (r.kind == SLIDER) { r.v = number(f[3]); r.lo = number(f[4]); r.hi = number(f[5]); r.step = number(f[6]); r.unit = f[7]; }
+            else if (r.kind == CHOICE) { r.v = number(f[3]); r.names = f[4].split(";"); r.hint = f[5]; }
             else r.hint = f[3];
         }
         return m;
@@ -54,7 +57,8 @@ final class MenuView extends View {
 
     // ---- the picture ----
     static final int WIDTH = 400;  // in units of a density-independent pixel, as all below
-    private static final int TOP = 44, TABS = 38, SIDE = 14;
+    private static final int SIDE = 14;
+    private final int TOP, TABS;  // the head with the name, and the names of the pages
     static final int TEXT = 0xFFF0F3F8, MUTED = 0xFFA3B0C6, BLUE = 0xFF6F9BEA, CONTROL = 0xFF15223D, BORDER = 0xFF1E2D4B, GOLD = 0xFFFFD27A, BACK = 0xF205080F, EDGE = 0xFF2A4270;
     private final Player player;
     private final float s;
@@ -71,8 +75,10 @@ final class MenuView extends View {
     private static final class Mine { float v; long until; }
     private final Map<String, Mine> mine = new HashMap<>();  // what the player has just changed: the server may not know yet
 
-    MenuView(Context c, float scale, Player p) {
+    MenuView(Context c, float scale, Player p, boolean bare) {
         super(c);
+        TOP = bare ? 0 : 44;
+        TABS = bare ? 0 : 38;
         s = scale;
         player = p;
         line.setStyle(Paint.Style.STROKE);
@@ -126,7 +132,7 @@ final class MenuView extends View {
         case INFO: return 30;
         case TOGGLE: return r.hint.isEmpty() ? 46 : 54;
         case SLIDER: return 66;
-        case GO: return 48;
+        case CHOICE: return r.hint.isEmpty() ? 72 : 88;
         default: return 48;
         }
     }
@@ -148,29 +154,14 @@ final class MenuView extends View {
 
     @Override protected void onDraw(Canvas c) {
         float w = wide(), h = high();
-        round(c, 0, 0, w, h, 14, BACK, EDGE);
-        float n = text(c, "LIGHTKEEPER", SIDE + 2, 0, 200, TOP, 16, true, TEXT, 0);
-        text(c, "MOD MENU", SIDE + 12 + n, 1, 120, TOP, 11, true, BLUE, 0);
-        line.setColor(MUTED);
-        float x = w - 24, y = TOP / 2f, d = 6;
-        line.setStrokeWidth(2 * s);
-        c.drawLine((x - d) * s, (y - d) * s, (x + d) * s, (y + d) * s, line);
-        c.drawLine((x - d) * s, (y + d) * s, (x + d) * s, (y - d) * s, line);
-        line.setStrokeWidth(Math.max(1, s));
-        if (model.pages.isEmpty()) { text(c, "Waiting for the offline server…", 0, 0, w, h, 14, false, MUTED, 1); return; }
-        float[] at = tabs();
-        for (int k = 0; k < model.pages.size(); k++) {
-            text(c, model.pages.get(k), at[k], TOP, at[k + 1] - at[k], TABS - 4, 13, true, k == page ? TEXT : MUTED, 1);
-            if (k == page) round(c, at[k] + 9, TOP + TABS - 5, at[k + 1] - at[k] - 18, 3, 1.5f, BLUE, 0);
-        }
+        if (TOP > 0 && !head(c, w, h)) return;
         float top = bodyTop(), body = bodyHeight();
-        round(c, 1, top - 1, w - 2, 1, 0, BORDER, 0);
         glide(body);
         c.save();
         c.clipRect(0, top * s, w * s, (top + body) * s);
         List<Row> rows = shown();
         full = 14;
-        y = top + 6 - scroll;
+        float y = top + 6 - scroll;
         for (Row r : rows) {
             float rh = height(r);
             if (y + rh > top && y < top + body) draw(c, r, SIDE, y, w - 2 * SIDE, rh);
@@ -188,6 +179,26 @@ final class MenuView extends View {
             round(c, (w - tw) / 2, h - 42, tw, 30, 15, 0xFF0C172C, GOLD);
             text(c, toast, (w - tw) / 2 + 12, h - 42, tw - 24, 30, 13, true, GOLD, 1);
         }
+    }
+    /** The name, the cross and the tabs. False: the server has not answered yet. */
+    private boolean head(Canvas c, float w, float h) {
+        round(c, 0, 0, w, h, 14, BACK, EDGE);
+        float n = text(c, "LIGHTKEEPER", SIDE + 2, 0, 200, TOP, 16, true, TEXT, 0);
+        text(c, "MOD MENU", SIDE + 12 + n, 1, 120, TOP, 11, true, BLUE, 0);
+        line.setColor(MUTED);
+        float x = w - 24, y = TOP / 2f, d = 6;
+        line.setStrokeWidth(2 * s);
+        c.drawLine((x - d) * s, (y - d) * s, (x + d) * s, (y + d) * s, line);
+        c.drawLine((x - d) * s, (y + d) * s, (x + d) * s, (y - d) * s, line);
+        line.setStrokeWidth(Math.max(1, s));
+        if (model.pages.isEmpty()) { text(c, "Waiting for the offline server…", 0, 0, w, h, 14, false, MUTED, 1); return false; }
+        float[] at = tabs();
+        for (int k = 0; k < model.pages.size(); k++) {
+            text(c, model.pages.get(k), at[k], TOP, at[k + 1] - at[k], TABS - 4, 13, true, k == page ? TEXT : MUTED, 1);
+            if (k == page) round(c, at[k] + 9, TOP + TABS - 5, at[k + 1] - at[k] - 18, 3, 1.5f, BLUE, 0);
+        }
+        round(c, 1, bodyTop() - 1, w - 2, 1, 0, BORDER, 0);
+        return true;
     }
     private void draw(Canvas c, Row r, float x, float y, float w, float h) {
         boolean down = r == pressed;
@@ -222,6 +233,19 @@ final class MenuView extends View {
             dot(c, tx + tw * at, ty, down ? 26 : 20, 0xFFFFFFFF);
             break;
         }
+        case CHOICE: {
+            text(c, r.label, x + 8, y + 6, w - 16, 24, 14.5f, true, TEXT, 0);
+            text(c, r.hint, x + 8, y + 29, w - 16, 16, 11.5f, false, MUTED, 0);
+            float ty = y + h - CHIPS - 6;
+            round(c, x, ty, w, CHIPS, 8, CONTROL, BORDER);
+            float[] at = spread(Arrays.asList(r.names), 12, w - 4);
+            for (int k = 0; k < r.names.length; k++) {
+                boolean on = k == Math.round(r.v);
+                if (on) round(c, x + 2 + at[k], ty + 2, at[k + 1] - at[k], CHIPS - 4, 6, BLUE, 0);
+                text(c, r.names[k], x + 2 + at[k], ty, at[k + 1] - at[k], CHIPS, 12, on, on ? 0xFFFFFFFF : MUTED, 1);
+            }
+            break;
+        }
         case SEARCH:
             round(c, x, y + 4, w, h - 8, 8, 0xFF0C172C, search.isEmpty() ? BORDER : BLUE);
             text(c, search.isEmpty() ? r.label : search, x + 12, y, w - 90, h, 14, false, search.isEmpty() ? MUTED : TEXT, 0);
@@ -235,16 +259,21 @@ final class MenuView extends View {
             break;
         }
     }
-    /** Where each tab begins, by the length of its name; and where the last one ends. */
-    private float[] tabs() {
-        int n = model.pages.size();
+    private static final int CHIPS = 34;  // how high the names of a choice are
+    /** Where each name begins if they share this width by their length; and where the last one ends. */
+    private float[] spread(List<String> names, float size, float width) {
+        int n = names.size();
         float[] at = new float[n + 1];
         float sum = 0;
-        font(13, true);
-        for (int k = 0; k < n; k++) sum += at[k + 1] = ink.measureText(model.pages.get(k)) / s;
-        float more = (wide() - 12 - sum) / n;
-        at[0] = 6;
+        font(size, true);
+        for (int k = 0; k < n; k++) sum += at[k + 1] = ink.measureText(names.get(k)) / s;
+        float more = (width - sum) / n;
         for (int k = 0; k < n; k++) at[k + 1] += at[k] + more;
+        return at;
+    }
+    private float[] tabs() {
+        float[] at = spread(model.pages, 13, wide() - 12);
+        for (int k = 0; k < at.length; k++) at[k] += 6;
         return at;
     }
 
@@ -270,6 +299,14 @@ final class MenuView extends View {
         for (Row r : shown()) { float h = height(r); if (y >= at && y < at + h) return r.kind >= TOGGLE ? r : null; at += h; }
         return null;
     }
+    /** A finger on one of the names of a choice. */
+    private void choose(Row r, float x, float y) {
+        float top = bodyTop() + 6 - scroll;
+        for (Row q : shown()) { if (q == r) break; top += height(q); }
+        if (y < top + height(r) - CHIPS - 10) return;  // on the text above
+        float[] at = spread(Arrays.asList(r.names), 12, wide() - 2 * SIDE - 4);
+        for (int k = 0; k < r.names.length; k++) if (x - SIDE - 2 >= at[k] && x - SIDE - 2 < at[k + 1] && k != Math.round(r.v)) { r.v = k; changed(r); return; }
+    }
     private void slide(Row r, float x) {
         float at = Math.max(0, Math.min(1, (x - SIDE - 14) / (wide() - 2 * SIDE - 28)));
         float v = Math.max(r.lo, Math.min(r.hi, r.lo + Math.round(at * (r.hi - r.lo) / r.step) * r.step));
@@ -283,11 +320,12 @@ final class MenuView extends View {
         player.tell(r.id, String.format(Locale.US, "%.3f", r.v));
     }
     private void turn(int to) { page = to; scroll = 0; gliding = false; pressed = null; search = ""; }
-    private void tap(Row r, float x) {
+    private void tap(Row r, float x, float y) {
         switch (r.kind) {
         case TOGGLE: r.v = r.v == 0 ? 1 : 0; changed(r); break;
         case BUTTON: case GO: player.tell(r.id, "press"); break;
         case SLIDER: slide(r, x); break;
+        case CHOICE: choose(r, x, y); break;
         case SEARCH: if (!search.isEmpty() && x > wide() - SIDE - 80) search(""); else player.search(search); break;
         }
     }
@@ -324,7 +362,7 @@ final class MenuView extends View {
             else if (!sliding) {
                 if (downY < TOP) { if (downX > wide() - 52 && x > wide() - 60 && y < TOP + 10) player.close(); }
                 else if (downY < bodyTop()) { float[] at = tabs(); for (int k = 0; k < model.pages.size(); k++) if (x >= at[k] && x < at[k + 1]) turn(k); }
-                else if (pressed != null && Math.abs(x - downX) < 24) tap(pressed, x);
+                else if (pressed != null && Math.abs(x - downX) < 24) tap(pressed, x, y);
             }
             pressed = null;
             sliding = scrolling = false;

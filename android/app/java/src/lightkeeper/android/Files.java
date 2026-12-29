@@ -98,7 +98,7 @@ final class Files {
                 if (e.isDirectory() || n.equals("list.txt") || n.contains("..")) continue;
                 File to = n.startsWith("runtime/") ? new File(srv, n) : new File(base, n);
                 boolean index = n.startsWith("files/LocalData/Patch/") && (n.endsWith(".mpkinfo") || n.contains("patchlist") || n.contains("patchmd5"));
-                boolean own = n.equals("runtime/gate_db.json");  // the save: the phone's own goes on
+                boolean own = n.equals("runtime/gate_db.json") || n.equals("runtime/mod_menu.json");  // the save and the mods: the phone's own go on
                 if (to.exists() && (own || (index || !known) && to.length() == e.getSize() || known && !index)) continue;
                 todo.add(e);
                 all += e.getSize();
@@ -177,6 +177,8 @@ final class Files {
         try (ZipOutputStream z = new ZipOutputStream(new FileOutputStream(out))) {
             add(z, "phone.txt", phone().getBytes("UTF-8"));
             for (String n : new String[] { "game.log", "game.before.log", "overlay.txt" }) add(z, n, read(new File(state, n), 6 << 20).getBytes("UTF-8"));
+            for (String n : new String[] { "mod_menu.json", "graphics.json" }) add(z, n, read(new File(srv, "runtime/" + n), 1 << 16).getBytes("UTF-8"));
+            for (String n : new String[] { "lightkeeper_mods.log", "lightkeeper_graphics.log", "lightkeeper_graphics.json" }) add(z, n, read(new File(Environment.getExternalStorageDirectory(), n), 1 << 18).getBytes("UTF-8"));
             add(z, "server.txt", read(new File(srv, "runtime/server.out.txt"), 2 << 20).getBytes("UTF-8"));
             File[] l = new File(game, "LocalData/Log").listFiles();
             if (l != null) {
