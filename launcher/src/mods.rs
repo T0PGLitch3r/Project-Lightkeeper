@@ -17,9 +17,30 @@ const IDLE: &str = "preview.dat";
 const PORTRAIT: &str = "portrait.dat";
 const PORTRAIT_KIND: &[u8; 4] = b"OPT6";
 /// Fourteen pictures, a byte for each texel, after those 4 letters (portrait.c)
-const PORTRAIT_SIZE: u64 =
-    4 + 3 * 148 * 148 + 52 * 52 + 2048 * 2048 + 632 * 1080 + 1476 * 1916 + 804 * 956 + 624 * 1272 + 956 * 1140 + 312 * 480 + 324 * 332 + 340 * 168
-        + 1476 * 1916;
+const PORTRAIT_SIZE: u64 = 4
+    + 3 * 148 * 148
+    + 52 * 52
+    + 2048 * 2048
+    + 632 * 1080
+    + 1476 * 1916
+    + 804 * 956
+    + 624 * 1272
+    + 956 * 1140
+    + 312 * 480
+    + 324 * 332
+    + 340 * 168
+    + 1476 * 1916;
+/// The mark on an enemy: one picture in eight sizes, from 512 x 512 to 4 x 4
+const MARK: &str = "mark.dat";
+const MARK_KIND: &[u8; 4] = b"OMK1";
+const MARK_SIZE: u64 = 4 + 512 * 512 + 256 * 256 + 128 * 128 + 64 * 64 + 32 * 32 + 16 * 16 + 8 * 8 + 4 * 4;
+/// His signature: one picture of 320 x 320
+const SIGNATURE: &str = "signature.dat";
+const SIGNATURE_KIND: &[u8; 4] = b"OSG1";
+const SIGNATURE_SIZE: u64 = 4 + 320 * 320;
+/// His texts in the languages of the game: the server only takes those that it knows (osiris.py)
+const TEXTS: &str = "texts.json";
+const TEXTS_MOST: u64 = 256 << 10;
 /// A picture of 1024 x 1024
 const PICTURE: u64 = 4 << 20;
 const VERTEX: u64 = 44;
@@ -134,10 +155,35 @@ impl Mods {
                 return Err(Problem::Damaged);
             }
         }
+        let mark = has("osiris/mark.dat");
+        if mark {
+            take(new, "osiris/mark.dat", MARK, MARK_SIZE)?;
+            let bytes = fs::read(new.join(MARK))?;
+            if bytes.len() as u64 != MARK_SIZE || !bytes.starts_with(MARK_KIND) {
+                return Err(Problem::Damaged);
+            }
+        }
+        let signature = has("osiris/signature.dat");
+        if signature {
+            take(new, "osiris/signature.dat", SIGNATURE, SIGNATURE_SIZE)?;
+            let bytes = fs::read(new.join(SIGNATURE))?;
+            if bytes.len() as u64 != SIGNATURE_SIZE || !bytes.starts_with(SIGNATURE_KIND) {
+                return Err(Problem::Damaged);
+            }
+        }
+        let texts = has("osiris/texts.json");
+        if texts {
+            take(new, "osiris/texts.json", TEXTS, TEXTS_MOST)?;
+            if !fs::read_to_string(new.join(TEXTS)).is_ok_and(|t| Json::parse(&t).is_some()) {
+                return Err(Problem::Damaged);
+            }
+        }
         self.remove()?;
         fs::create_dir_all(self.folder())?;
         // That which says that they are from a zip goes first: a try that ends half way is then replaced, not kept
-        for name in [Some(ABOUT), idle.then_some(IDLE), portrait.then_some(PORTRAIT), Some(BODY)].into_iter().flatten() {
+        let (portrait, mark, signature) = (portrait.then_some(PORTRAIT), mark.then_some(MARK), signature.then_some(SIGNATURE));
+        let files = [Some(ABOUT), idle.then_some(IDLE), portrait, mark, signature, texts.then_some(TEXTS), Some(BODY)];
+        for name in files.into_iter().flatten() {
             fs::rename(new.join(name), self.folder().join(name))?;
         }
         Ok(())
@@ -146,7 +192,7 @@ impl Mods {
     /// What came from a zip is deleted, as the player still has the zip. Other files only get another name.
     pub fn remove(&self) -> io::Result<()> {
         let ours = self.folder().join(ABOUT).is_file();
-        for name in [BODY, IDLE, PORTRAIT, ABOUT] {
+        for name in [BODY, IDLE, PORTRAIT, MARK, SIGNATURE, TEXTS, ABOUT] {
             let file = self.folder().join(name);
             if !ours {
                 set_aside(&file)?;
@@ -259,6 +305,16 @@ pub mod tests {
         bytes(&[u32::from_le_bytes(*PORTRAIT_KIND)], PORTRAIT_SIZE)
     }
 
+    const TEXT: &str = "{\"ja\": {\"Osiris\": \"オシリス\"}}";
+
+    fn mark() -> Vec<u8> {
+        bytes(&[u32::from_le_bytes(*MARK_KIND)], MARK_SIZE)
+    }
+
+    fn signature() -> Vec<u8> {
+        bytes(&[u32::from_le_bytes(*SIGNATURE_KIND)], SIGNATURE_SIZE)
+    }
+
     fn about(id: &str) -> Vec<u8> {
         format!("{{\"format\": \"{FORMAT}\", \"id\": \"{id}\"}}").into()
     }
@@ -295,6 +351,9 @@ pub mod tests {
                 ("osiris/body.osm", body()),
                 ("osiris/preview.dat", idle()),
                 ("osiris/portrait.dat", portrait()),
+                ("osiris/mark.dat", mark()),
+                ("osiris/signature.dat", signature()),
+                ("osiris/texts.json", TEXT.into()),
             ],
         )
     }
@@ -310,6 +369,9 @@ pub mod tests {
             fs::read(dir.join("osiris/body.osm")).unwrap() == body()
                 && fs::read(dir.join("osiris/preview.dat")).unwrap() == idle()
                 && fs::read(dir.join("osiris/portrait.dat")).unwrap() == portrait()
+                && fs::read(dir.join("osiris/mark.dat")).unwrap() == mark()
+                && fs::read(dir.join("osiris/signature.dat")).unwrap() == signature()
+                && fs::read_to_string(dir.join("osiris/texts.json")).unwrap() == TEXT
         );
         // Without an idle and a portrait: those of the other one go too
         let plain = zip(&dir, "plain.zip", &[(ABOUT, about("osiris")), ("osiris/body.osm", body()), ("evil.exe", vec![1])]);
@@ -317,6 +379,9 @@ pub mod tests {
         assert!(
             !dir.join("osiris/preview.dat").exists()
                 && !dir.join("osiris/portrait.dat").exists()
+                && !dir.join("osiris/mark.dat").exists()
+                && !dir.join("osiris/signature.dat").exists()
+                && !dir.join("osiris/texts.json").exists()
                 && !dir.join("osiris/evil.exe").exists()
                 && !dir.join("mod.new").exists()
         );
@@ -356,6 +421,12 @@ pub mod tests {
         let bad_portrait =
             [(ABOUT, about("osiris")), ("osiris/body.osm", body()), ("osiris/portrait.dat", portrait()[1..].to_vec())];
         assert!(matches!(add(&bad_portrait), Problem::Damaged));
+        let bad_mark = [(ABOUT, about("osiris")), ("osiris/body.osm", body()), ("osiris/mark.dat", mark()[1..].to_vec())];
+        assert!(matches!(add(&bad_mark), Problem::Damaged));
+        let bad_signature = [(ABOUT, about("osiris")), ("osiris/body.osm", body()), ("osiris/signature.dat", mark())];
+        assert!(matches!(add(&bad_signature), Problem::Damaged));
+        let bad_texts = [(ABOUT, about("osiris")), ("osiris/body.osm", body()), ("osiris/texts.json", b"{\"ja\": ".to_vec())];
+        assert!(matches!(add(&bad_texts), Problem::Damaged));
         assert!(mods.model() == Model::FromZip && fs::read(dir.join("osiris/body.osm")).unwrap() == body());
         assert!(!dir.join("mod.new").exists());
     }

@@ -2,6 +2,7 @@
 
 python -I tools/test_osiris.py [folder with the tables]"""
 import asyncio
+import json
 import math
 import os
 from pathlib import Path
@@ -20,6 +21,7 @@ import cards  # noqa: E402
 import draws  # noqa: E402
 import duels  # noqa: E402
 import gate  # noqa: E402
+import hotfix  # noqa: E402
 import osiris  # noqa: E402
 import osiris_fight as fight  # noqa: E402
 import osiris_mod  # noqa: E402
@@ -792,6 +794,51 @@ class OsirisTests(unittest.TestCase):
             open(osiris.PORTRAIT, "wb").close()
             self.assertEqual({name: pictures()[osiris.ROLE][name] for name in osiris.PICTURES}, osiris.PICTURES)
             self.assertEqual(pictures()[osiris.LIKE], {"newRoleIcon": "his", "roleIcon": "his"})
+
+    def test_mark(self):
+        """The eye on an enemy with his weak point: only with the file, and never on Umeko's"""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(osiris, "MARK", os.path.join(folder, "mark.dat")):
+            before = osiris.rows()["BaseModel"]
+            self.assertFalse([row for row in before if "weakness" in row[1]])
+            open(osiris.MARK, "wb").close()
+            *others, (like, key, row) = osiris.rows()["BaseModel"]
+            self.assertEqual((others, like, key), (before, "e113a1_weakness", "e113a1_weakness"))
+            self.assertEqual((row["modelFile"], row["fpsModelFile"]), (osiris.MARK_LOOKS, osiris.MARK_LOOKS))
+        root = Path(__file__).resolve().parent.parent
+        source = (root / "loader" / "src" / "portrait.c").read_text(encoding="utf-8")
+        self.assertEqual([int(size) for size in re.findall(r"\{ 0x[0-9a-f]{16}, (\d+) \}", source)], [*osiris_mod.MARK_SIZES, osiris_mod.SIGNATURE_SIDE])
+
+    def test_signature(self):
+        """The place of his signature is never the white square of a missing picture"""
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(osiris, "SIGNATURE", os.path.join(folder, "signature.dat")):
+            table = hotfix.opnames()
+            if not table:
+                self.skipTest("no runtime/opmap.json")
+            picture = osiris.SIGNATURE_PICTURE.encode()
+            without = hotfix.osiris_signature(table)
+            self.assertIn(hotfix.NOBODY.encode(), without)
+            self.assertNotIn(picture, without)
+            open(osiris.SIGNATURE, "wb").close()
+            self.assertIn(picture, hotfix.osiris_signature(table))
+
+    def test_texts(self):
+        """All of his texts are in each language that the game has, with its numbers, and a mod can change no others"""
+        source = Path(__file__).resolve().parent / "osiris_texts.json"
+        said = json.loads(source.read_text(encoding="utf-8"))
+        self.assertEqual({*said}, {*osiris.LANGUAGES} - {"en"})
+        for language, known in said.items():
+            self.assertEqual({*known}, osiris.english(), language)
+            for text, new in known.items():
+                numbers = [{*re.findall(r"\d+(?:\.\d+)?", each)} for each in (text, new)]
+                self.assertLessEqual(numbers[0], numbers[1], (language, text))  # Japanese also has a 1 where English says "a"
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(osiris, "TRANSLATED", os.path.join(folder, "texts.json")):
+            self.assertEqual(osiris.texts(), {})
+            for bad in ("", "[]", "{", '{"ja": 3, "xx": {"Osiris": "a"}}', '{"ja": {"Haven": "a", "Osiris": 3, "Burn": ""}}'):
+                Path(osiris.TRANSLATED).write_text(bad, encoding="utf-8")
+                self.assertEqual(osiris.texts(), {}, bad)
+            Path(osiris.TRANSLATED).write_bytes(source.read_bytes())
+            self.assertEqual({number: len(known) for number, known in osiris.texts().items()}, {1: 69, 2: 69, 4: 69, 9: 69})
+            self.assertEqual(osiris.texts()[9]["Phoenix Strike"], "Asalto del fénix")
 
     def test_card(self):
         """His card: an enemy loses 3, the others in its row get 1"""

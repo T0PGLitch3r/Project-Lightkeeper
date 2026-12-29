@@ -3,7 +3,9 @@
 python -I tools/osiris_mod.py runtime/osiris/body.osm runtime/osiris/preview.dat Osiris.zip [pictures.zip]
 
 The zip has only data: mod.json, osiris/body.osm, osiris/preview.dat (how he stands on the character screen; "-" leaves it out) and, from
-a zip with his pictures (PICTURES), osiris/portrait.dat (this part needs Pillow and numpy).
+a zip with his pictures (PICTURES), osiris/portrait.dat (this part needs Pillow and numpy). If that zip also has mark_yx_h113.png, it
+becomes osiris/mark.dat, his mark on an enemy with the weak point, and signature_yx_h113.png osiris/signature.dat.
+His texts in the languages of the game (osiris_texts.json, next to this file) always go in, as osiris/texts.json.
 It holds a model that is not ours to give away: it is for the player's own use, and never goes into the repository or a release."""
 import json
 import sys
@@ -29,6 +31,9 @@ PICTURES = (
     ("avatar_anim_*", (1476, 1916)),  # card_l_Pandora7: his moving portrait, all its pictures in one (server/osiris.py: MOVING)
 )
 DRAW = (2048, 1996)
+TEXTS = Path(__file__).resolve().parent / "osiris_texts.json"
+MARK, MARK_SIZES, MARK_SEEN = "mark_yx_h113.png", (512, 256, 128, 64, 32, 16, 8, 4), 0.8  # how much of it one sees: the rest is the enemy
+SIGNATURE, SIGNATURE_SIDE, SIGNATURE_WIDE = "signature_yx_h113.png", 320, 300
 WEIGHTS = (0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64)
 
 
@@ -99,6 +104,38 @@ def portrait(path):
     return b"".join(out)
 
 
+def mark(path):
+    """osiris/mark.dat, or None if the zip has no mark. The effect is twice as wide as high, and its texture is square."""
+    from PIL import Image
+    with ZipFile(path) as pictures:
+        if MARK not in pictures.namelist():
+            return None
+        with pictures.open(MARK) as file:
+            image = Image.open(file).convert("RGBA")
+    image = image.crop(image.getchannel("A").getbbox())
+    high = round(max(image.height, image.width / 2) * 1.04)
+    whole = Image.new("RGBA", (2 * high, high))
+    whole.paste(image, (high - image.width // 2, (high - image.height) // 2))
+    whole.putalpha(whole.getchannel("A").point(lambda seen: round(seen * MARK_SEEN)))
+    return b"OMK1" + b"".join(encode(whole.resize((size, size), Image.LANCZOS)) for size in MARK_SIZES)
+
+
+def signature(path):
+    """osiris/signature.dat, or None if the zip has none. Those of the others are about 300 wide in the middle of a square."""
+    from PIL import Image
+    with ZipFile(path) as pictures:
+        if SIGNATURE not in pictures.namelist():
+            return None
+        with pictures.open(SIGNATURE) as file:
+            image = Image.open(file).convert("RGBA")
+    image.putalpha(image.getchannel("A").point(lambda seen: seen if seen > 24 else 0))  # specks that one does not see
+    image = image.crop(image.getchannel("A").getbbox())
+    image.thumbnail((SIGNATURE_WIDE, SIGNATURE_WIDE), Image.LANCZOS)
+    whole = Image.new("RGBA", (SIGNATURE_SIDE, SIGNATURE_SIDE))
+    whole.paste(image, ((SIGNATURE_SIDE - image.width) // 2, (SIGNATURE_SIDE - image.height) // 2))
+    return b"OSG1" + encode(whole)
+
+
 if __name__ == "__main__":
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
@@ -112,4 +149,9 @@ if __name__ == "__main__":
             out.write(idle, "osiris/preview.dat")
         if pictures:
             out.writestr("osiris/portrait.dat", portrait(pictures[0]))
+            if eye := mark(pictures[0]):
+                out.writestr("osiris/mark.dat", eye)
+            if name := signature(pictures[0]):
+                out.writestr("osiris/signature.dat", name)
+        out.write(TEXTS, "osiris/texts.json")
     print(f"{output}: {Path(output).stat().st_size / 1e6:.1f} MB")

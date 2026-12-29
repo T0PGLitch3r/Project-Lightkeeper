@@ -230,9 +230,13 @@ The idle is that of Character Lab: twelve seconds at 30 FPS, without a sword. Th
 
 `lamp()` in `own_body.c` tells the shaders where the crystal is (row 252 of the slot) and whether it comes apart (row 253); `own_body.vert` makes the crystal, its shards and the movement of the feathers, `own_body.frag` its light on him. The game multiplies the light with the colour of the surface, which left the crystal and its light on his dark clothes almost black, so the shader gives the brightness as light and the hue as colour. They are 1.8 times as bright as the Lab's numbers, by eye.
 
-The light on him there is the Lab's too (`studio()` in `own_body.frag`, after its `profiles/h113/render/model.frag`): a cold lamp from the right, a warm one from the left, violet from above, and a sheen of its own for black cloth and feathers. Our camera is on the other side of him, so the directions are turned by half a turn. He is written as a dark surface in a strong light, so that the lamps of Tan-2's stage add little. The strength of it all, and more colour for the coat, its gold and its tips, are ours, by eye after the Lab's video: its model has a colour on each part and ours has not. The coat's tails are cut out by their alpha like the feathers, but are not lit like them, so the shader goes by the numbers of the pictures: 1 and 10 the coat, 9 the feathers. With another `body.osm` those have to change. What is behind him is described above; in the video it is a little redder and more uneven than ours.
+The light on him there is the Lab's too (`studio()` in `own_body.frag`, after its `profiles/h113/render/model.frag`): a cold lamp from the right, a warm one from the left, violet from above, and a sheen of its own for black cloth and feathers. He is written as a dark surface in a strong light, so that the lamps of Tan-2's stage add little. The strength of it all, and more colour for the coat, its gold and its tips, are ours, by eye after the Lab's video: its model has a colour on each part and ours has not. The coat's tails are cut out by their alpha like the feathers, but are not lit like them, so the shader goes by the numbers of the pictures: 1 and 10 the coat, 9 the feathers. With another `body.osm` those have to change. What is behind him is described above; in the video it is a little redder and more uneven than ours.
 
-The camera is fixed. All this is only for the overview: elsewhere he has the engine's own pose and equipment. Without the file the overview falls back to the last pose in the world, or to the bind pose. A file made by an earlier version, with Dawnblade in his right hand, still loads, but without its crystal. A file without vertices of the crystal has no light of it either, so an idle whose hands are elsewhere can leave it out (three vertices in one place will do); the light of the stage and the feathers need twelve seconds, or a multiple of them. The crystal comes in the last twelve, at the times above. A file has at most 600 samples: 24 seconds at 25 FPS. In first person the legs are Tan-2's. The robe follows the legs.
+The camera is the game's, and so is the way he faces: `own_body.c` takes both from the constants of the draw, as for the body in the world. So he can be turned by dragging and brought nearer with the wheel, as
+the others can, and each page of the menu has its own distance. (Until 2026-12-28 he had a fixed camera, from the time when the entrance of Tan-2 moved that of the stage. The client turned a body that nobody saw.)
+Our idle looks the other way than the game's bodies, so it is turned by half a turn. The lamps stay where they are when he turns. As long as the entrance film of a character plays, the client allows neither; he has none.
+
+All this is only for the overview: elsewhere he has the engine's own pose and equipment. Without the file the overview falls back to the last pose in the world, or to the bind pose. A file made by an earlier version, with Dawnblade in his right hand, still loads, but without its crystal. A file without vertices of the crystal has no light of it either, so an idle whose hands are elsewhere can leave it out (three vertices in one place will do); the light of the stage and the feathers need twelve seconds, or a multiple of them. The crystal comes in the last twelve, at the times above. A file has at most 600 samples: 24 seconds at 25 FPS. In first person the legs are Tan-2's. The robe follows the legs.
 
 ### After an activity
 
@@ -367,6 +371,46 @@ pictures of Tan-2. As with the logo, it needs a GPU without ASTC and a copy of t
 Seen in the game on 2026-12-27, with no script error: the list of characters, the corner of the screen, the page with comments
 and his card. That of a duel was put in its place when one began (the log says so), without a look at it. The other big ones, `role_h403` and `role_h402` were seen by giving their names to other characters in the list for a moment, not in their own places. Not seen: the one of 52x52.
 
+### His texts in the languages of the game
+
+The client has files for eleven languages, but only lets one choose five (`SUPPERT_LANGUAGE_SET` in `Public.Localize`): Chinese (simplified `cn` and
+traditional `hk`), English, Japanese and Latin American Spanish. The game's own texts are complete in these; of Korean, French, German, Russian and
+Portuguese there are only the few of the patcher. The texts in our rows are English. The mod may bring the others, as `osiris/texts.json`:
+`{language: {the English text: how it is there}}`.
+
+- `server/osiris.py` (`texts`) takes the languages that it knows and, of each, only texts that Osiris has. So a mod cannot change other texts.
+- `hotfix.osiris_texts` gives them to the client's own way to correct texts, `LocalizeManager.SetHotFixData({number of the language: {key: text}})`.
+  It keeps them for all languages and puts those of the chosen one in place, also when the player changes the language in the game. A key is what
+  stands in the table, usually an ID, but any text will do: for him it is the English one. One that is missing stays English.
+
+`tools/osiris_texts.json` has the translations, which are ours, with the game's own words where it has them (Phoenix Strike, Eye of Horus, Solar,
+precision hits). `tools/osiris_mod.py` puts it into the zip. Who changes an English text in `osiris.py` has to change it there as well:
+`test_texts` compares them, and the numbers in them. Seen in the game in all five languages, on the pages of his relic, also after a change
+of the language there; the draws, his card and the items were not looked at.
+
+### His mark on an enemy
+
+The weak point of Burn: Reflection has an effect of its own in the client, `e113a1_weakness` (`Buff2711.OnStart`), but its row in `BaseModel` leads
+to the purple star of Umeko, `310_ht_void_a2_weakness`. Her row is `e310a2_weakness`. The star is made of 19 textures that other effects have, too,
+so none of them can be changed. The mod may bring a picture instead, and then:
+
+- `server/osiris.py` (`rows`) gives only his row another effect, `Effect_raid/raid1/item/Raid1_UI_plane01`: one flat picture that faces the camera,
+  twice as wide as high, with one texture that nothing else has (`RAID1_UI01`, 512 x 512). No table, script, level, graph, montage or prefab
+  names it. (`ghost_icon01_renwu` looked free, but `Graph/scene/3003.graph`, the graph of every Ghost, has it.)
+- `loader/src/portrait.c` puts the player's picture into that texture, in each of its eight sizes.
+
+The file is `runtime/osiris/mark.dat`: `OMK1`, then the picture in BC7 from 512 x 512 down to 4 x 4. `tools/osiris_mod.py` makes it from
+`mark_yx_h113.png` in the zip with the pictures; 80% of its alpha is kept, so that one sees the enemy through it. Without the file he has the star.
+Like his pictures, it needs a GPU without ASTC and a copy of the game with BC7 textures: elsewhere the panel of the raid would show.
+
+The client puts the weak point, and the mark with it, somewhere else each time: `AddWeak` draws how far to the side (up to about one body) and how
+high with `random.uniform`. `hotfix.osiris_mark_place` gives that module a `random` that always says the middle, so both are in front of the
+chest and the head. This is ours and not the game's: the weak point is easier to hit. It does not need the picture. Seen on several marks and
+poses of one enemy, and shots at the eye still count as hits on the weak point.
+
+Tried in one game, side by side: his row shows the new mark and Umeko's still the star. Hers was put on the enemy by the test server, as the
+emulator does not have that part of her second ability yet (`310_a2_07` to `_09`: the client's tables call it Void entanglement).
+
 ### The one that moves
 
 With all six talents a character's portrait moves (`dynamicIcon` in `Role_roleData`; the server sends it for everybody who has them, `relics.py`). Those
@@ -378,8 +422,21 @@ which every place with such a portrait calls: for him a sprite shows one part of
 `avatar_anim_yx_h113.png` has 90 frames, 9 in a line, each in a cell of 164x164: 160x160, and 2 more on each side with the colour of the edge, so that the
 next one does not shine through. The numbers are in `osiris.py` (`FRAMES`, `IN_A_LINE`, `CELL`, `BORDER`).
 
-Seen in the game on 2026-12-28, with no script error: the list of characters, the window that shows it before the sixth talent, and the
+The ring below the sixth talent has a way of its own to the sprite frames (`CharacterTreeUI.ShowDynamicAvatar`) and stayed empty. `hotfix.osiris_ring`
+lets it show that of Tan-2, takes hers out and puts his in, so that the client clears it as usual when another character is chosen.
+
+Seen in the game on 2026-12-28, with no script error: the ring (also after Jaren and back), the list of characters, the window that shows it before the sixth talent, and the
 one that comes with it; and that those of others in the list (Wolf, Jaren and one more) move as well. Not seen: the list of a team in a fight.
+
+### His signature
+
+The page where a character ascends has a signature (`CharacterPrimeUI`). The client takes its name from `diaryRoleSign` in `RoleStoryCtrlData`, by
+`CharacterStoryTools.GetRoleSignImg`. He is not in that table, and what is missing shows as a white square. A row of his own there would also say that he has a story, so
+`hotfix.osiris_signature` only changes the answer of that function: `img_tower_icon_bg_FeatheredArrowDamageIncrease_06`, a picture of 320x320 like
+the signatures, which no table, code or layout names and which has no twin; or the client's empty picture if the player has no signature for him.
+
+The file is `runtime/osiris/signature.dat`: `OSG1`, then the picture in BC7. `tools/osiris_mod.py` makes it from `signature_yx_h113.png` in the
+zip of pictures. It is a file of its own, like the mark, so that older zips still work. Seen in the game next to Jaren's, at the first and the fifth level.
 
 ## In the draws
 
@@ -415,7 +472,7 @@ In Shadowshaper Duels (`duels.md`) he has a card, 10300, with the item 13010300:
 go to the client as the others do. The numbers are far from those of the game. The player has it as long as the mod is on, without a reward.
 
 The game has no card of him, so what it does is ours: Exotic, cost 5, Power 6; when played it deals 3 damage to an enemy card and gives 1 Power to the
-others in its row. Both effects are of the kinds that cards of the game have, and a like card (10101) costs 6. Its texts are in English in every language.
+others in its row. Both effects are of the kinds that cards of the game have, and a like card (10101) costs 6.
 
 A deck may have the card when the mod is turned off. The client would not know it, so `Duels.for_client` and `Duels.cards_of` put a common one in its
 place, and the cover of the deck goes back to the first; the save is not changed, so with the mod the card is there again.

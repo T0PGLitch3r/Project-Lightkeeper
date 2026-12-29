@@ -95,6 +95,13 @@ foreach(PROPERTY COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LI
   set_target_properties(libc_test PROPERTIES ${PROPERTY} "${VALUE}")
 endforeach()
 
+# The guard around AMD's driver, with a stand-in for the driver: cmake --build build/loader --target driver_guard_test. See docs/driver_guard.md.
+add_executable(driver_guard_test EXCLUDE_FROM_ALL tests/driver_guard_test.c ${TEST_SOURCES})
+foreach(PROPERTY COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES LINK_LIBRARIES)
+  get_target_property(VALUE drloader ${PROPERTY})
+  set_target_properties(driver_guard_test PROPERTIES ${PROPERTY} "${VALUE}")
+endforeach()
+
 # --draw-size on the real driver, without the game: cmake --build build/loader --target draw_size_test. See docs/window.md.
 list(REMOVE_ITEM TEST_SOURCES src/window.c)
 add_executable(draw_size_test EXCLUDE_FROM_ALL tests/draw_size_test.c ${TEST_SOURCES})

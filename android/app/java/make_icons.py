@@ -1,8 +1,8 @@
-"""make_icons.py: the pictures of the app, from launcher/assets/lightkeeper.svg (needs cairosvg)"""
+"""make_icons.py: the pictures of the app, from lightkeeper.svg (needs cairosvg)"""
 import os, re
 import cairosvg
 HERE = os.path.dirname(os.path.abspath(__file__))
-svg = open(os.path.join(HERE, "..", "..", "..", "launcher", "assets", "lightkeeper.svg"), encoding="utf-8").read()
+svg = open(os.path.join(HERE, "lightkeeper.svg"), encoding="utf-8").read()
 
 
 def save(text, size, *name):

@@ -31,11 +31,11 @@ not a real folder in `dump\`. `tools\mumudump.py` is still the way for a game in
 ### People, enemies and shops
 
 The server reads them from the player's copy. While they are missing, the button of **Play** is **Prepare**: `tools\prepare.py`
-starts the game by itself, enters Haven with a save of its own (`runtime\prepare\save.json`), has `tools\gamedata.py` read them, and does
+starts the game by itself, without a window or sound (`--hidden`, `window.md`), enters Haven with a save of its own (`runtime\prepare\save.json`), has `tools\gamedata.py` read them, and does
 it a second time with `DRGATE_LEVELS=1` for the places and the enemies. It takes about ten minutes, the window shows how far it is, and
 **Cancel** or closing the launcher ends its game and its server too. **Not now** plays without them: then Haven is empty and there is
 no first mission. After an update of the game, **Settings** does it again. If it fails, look at `runtime\prepare.log` (the server), `runtime\prepare` (what was read) and `runtime\drloader.log`.
-If its window was closed in the second time, the next try goes on there.
+If it was stopped in the second time, the next try goes on there. `tools\prepare.py --show` shows the window of the game, to see where it stops.
 
 Two things it cannot get, because the client loads them only when one opens their page: the decks of Shadowshaper Duels and the cards of
 Mutated Shield. For those, open the page in the game and run `tools\gamedata.py`, which says what is missing.
@@ -105,8 +105,11 @@ python -I tools\osiris_mod.py runtime\osiris\body.osm runtime\osiris\preview.dat
 | `osiris/body.osm` | his body, as `osiris.md` describes it |
 | `osiris/preview.dat` | his idle on the character screen; may be missing |
 | `osiris/portrait.dat` | his pictures in the game's own format (osiris.md); may be missing (leave out `pictures.zip`) |
+| `osiris/mark.dat` | his mark on an enemy with the weak point (osiris.md); may be missing |
+| `osiris/signature.dat` | his signature on the page where he ascends (osiris.md); may be missing |
+| `osiris/texts.json` | his texts in the languages of the game (osiris.md); without it they are English |
 
-A mod is data only. `launcher/src/mods.rs` takes just these four names out of the zip, through a pipe, so a zip can neither
+A mod is data only. `launcher/src/mods.rs` takes just these seven names out of the zip, through a pipe, so a zip can neither
 bring a program nor write elsewhere. It checks the numbers at the start of the files and their exact size, as the loader does,
 in `runtime\mod.new`, and only then replaces what is in `runtime\osiris`. The loader still looks at every vertex when it starts.
 **Remove** deletes files that came from a zip; files that the player put there by hand get a name that ends in `.old1`,
@@ -117,6 +120,18 @@ too old to draw his body.
 
 Checked on 2026-12-27: a real zip was added by the same code as in the window (`cargo test real_zip -- --ignored`, with
 `LIGHTKEEPER_MOD` and `LIGHTKEEPER_RUNTIME`), and the game, started by the launcher, showed him with it.
+
+## The logo
+
+The tree in the ring is `launcher/assets/mark.png`, white with a transparent ground: the opening and the title bar draw it. The icon of the
+program, `icon.ico`, is made from it with ten sizes. For another logo, white on a dark ground (needs Pillow):
+
+```powershell
+python -I tools\app_icon.py PICTURE.png
+```
+
+`launcher/build.rs` writes the icon as a `.res` file, which the linker takes, so no resource compiler is needed. The window, the task bar and the
+Explorer show the same icon.
 
 ## Build
 

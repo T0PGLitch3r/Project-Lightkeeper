@@ -396,6 +396,29 @@ def osiris_float(table):
     return replace(table, "SuperAbility", "SuperAbilityComponent", "ExitTransform", leave, package="Component.AvatarComponent", more=(None,))
 
 
+def osiris_mark_place(table):
+    """His weak point, and the mark that shows it, in the middle of the enemy instead of somewhere on it. Buff2711 (AddWeak) draws two numbers with
+    random.uniform: how far to the side, from -1 to 1, and how high. Nothing else in its module uses random, and Umeko's has its own, so there:
+        def middle(low, high): return (low + high) / 2
+        Buff113.random = middle; middle.uniform = middle"""
+    middle = function(table, "middle", ("low", "high"), ("RESUME", 0), ("LOAD_FAST", "low"), ("LOAD_FAST", "high"), ("BINARY_OP", 0),
+                      ("LOAD_CONST", 2), ("BINARY_OP", 11), ("RETURN_VALUE", 0))
+    return function(table, "<module>", (), ("RESUME", 0), ("LOAD_CONST", 0), ("LOAD_CONST", ("Buff113",)), ("IMPORT_NAME", "Data.SkillLite.BuffCls"),
+                    ("IMPORT_FROM", "Buff113"), ("STORE_NAME", "buffs"), ("POP_TOP", 0),
+                    ("LOAD_CONST", middle), ("MAKE_FUNCTION", 0), ("STORE_NAME", "middle"),
+                    ("LOAD_NAME", "middle"), ("LOAD_NAME", "middle"), ("STORE_ATTR", "uniform"),
+                    ("LOAD_NAME", "middle"), ("LOAD_NAME", "buffs"), ("STORE_ATTR", "random"), ("LOAD_CONST", None), ("RETURN_VALUE", 0))
+
+
+def osiris_texts(table):
+    """His texts in each language of the mod. The client has a way to correct its texts (LocalizeManager.SetHotFixData), which also holds when the
+    player changes the language. It looks for a text by what stands in the table: for him that is the English one, so that is its name here."""
+    return [function(table, "<module>", (), ("RESUME", 0), ("LOAD_CONST", 0), ("LOAD_CONST", ("LocalizeManager",)), ("IMPORT_NAME", "Public.Localize"),
+                     ("IMPORT_FROM", "LocalizeManager"), ("STORE_NAME", "manager"), ("POP_TOP", 0),
+                     ("LOAD_NAME", "manager"), *call("Instance"), *call("SetHotFixData", ("LOAD_CONST", {language: known})), ("POP_TOP", 0),
+                     ("LOAD_CONST", None), ("RETURN_VALUE", 0)) for language, known in osiris.texts().items()]
+
+
 def osiris_small_picture(table):
     """The smallest size of his own portrait, which has a name of its own.
 
@@ -414,33 +437,24 @@ def osiris_small_picture(table):
 NOBODY = "role_head_yx_h000"  # the empty picture that the client puts under a moving one
 
 
-def osiris_moving_picture(table):
-    """His moving portrait, for his sixth talent. The client makes those of the others from sprite frames, which come from a file in its
-    packages; it can neither make one from a picture (cc.SpriteFrame.create gives None) nor read such a file from elsewhere. So for him a
-    sprite shows one part of a picture after the other.
-
-    CommonRoleSlotBaseUI.SetDynamicAvatorSprite, what every place with a moving portrait calls, for the character in data:
-        def moving(image, data, premium=None, old=old):
-            if data["roleID"] != ROLE:
-                return old(image, data) if premium is None else old(image, data, premium)
-            if not data.get("forceShowDynamic") and not (data.get("showDynamic") and CharacterUtil.GetShowDynamic(ROLE)):
-                return None
-            sprite = cc.Sprite.create()
-            sprite.updateWithFile(MOVING + ".png", cc.Rect(*FRAMES[0]))
-            image.addChild(sprite)
-            LOAD_UI_TEXTURE(image, NOBODY)
-            steps = []
-            for frame in FRAMES:
-                steps.append(cc.CallFunc.create(functools.partial(sprite.setTextureRect, cc.Rect(*frame))))
-                steps.append(cc.DelayTime.create(1 / 15))
-            sprite.runAction(cc.RepeatForever.create(cc.Sequence.create(steps)))
-            sprite.setAnchorPoint(cc.Vec2(0, 0))
-            sprite.setScale(image.getLayoutSize().width / SIDE)
-            return sprite"""
+def osiris_frames(parent, width):
+    """His moving portrait on a widget, as the last lines of a function: leaves it in the local variable `sprite`. The client makes those of the
+    others from sprite frames, which come from a file in its packages; it can neither make one from a picture (cc.SpriteFrame.create gives
+    None) nor read such a file from elsewhere. So for him a sprite shows one part of a picture after the other:
+        sprite = cc.Sprite.create()
+        sprite.updateWithFile(MOVING + ".png", cc.Rect(*FRAMES[0]))
+        parent.addChild(sprite)
+        steps = []
+        for frame in FRAMES:
+            steps.append(cc.CallFunc.create(functools.partial(sprite.setTextureRect, cc.Rect(*frame))))
+            steps.append(cc.DelayTime.create(1 / 15))
+        sprite.runAction(cc.RepeatForever.create(cc.Sequence.create(steps)))
+        sprite.setAnchorPoint(cc.Vec2(0, 0))
+        sprite.setScale(width / SIDE)"""
     side = osiris.CELL - 2 * osiris.BORDER
     frames = tuple((n % osiris.IN_A_LINE * osiris.CELL + osiris.BORDER, n // osiris.IN_A_LINE * osiris.CELL + osiris.BORDER, side, side)
                    for n in range(osiris.FRAMES))
-    cc, sprite, image = ("LOAD_FAST", "cc"), ("LOAD_FAST", "sprite"), ("LOAD_FAST", "image")
+    cc, sprite = ("LOAD_FAST", "cc"), ("LOAD_FAST", "sprite")
 
     def new(kind, *arguments):
         return [cc, ("LOAD_ATTR", kind), *call("create", *arguments, count=int(bool(arguments)))]
@@ -450,6 +464,33 @@ def osiris_moving_picture(table):
 
     def step(action):
         return [("LOAD_FAST", "steps"), *call("append", *action, count=1), ("POP_TOP", 0)]
+    return [
+        ("LOAD_CONST", 0), ("LOAD_CONST", None), ("IMPORT_NAME", "cc"), ("STORE_FAST", "cc"), *new("Sprite"), ("STORE_FAST", "sprite"),
+        sprite, *call("updateWithFile", ("LOAD_CONST", osiris.MOVING + ".png"), *made("Rect", ("LOAD_CONST", frames[0])), count=2), ("POP_TOP", 0),
+        *parent, *call("addChild", sprite), ("POP_TOP", 0),
+        ("BUILD_LIST", 0), ("STORE_FAST", "steps"), ("LOAD_CONST", frames), ("GET_ITER", 0),
+        "next", ("FOR_ITER", "end"), ("STORE_FAST", "frame"),
+        *step(new("CallFunc", ("LOAD_CONST", 0), ("LOAD_CONST", None), ("IMPORT_NAME", "functools"),
+                  *call("partial", sprite, ("LOAD_ATTR", "setTextureRect"), *made("Rect", ("LOAD_FAST", "frame")), count=2))),
+        *step(new("DelayTime", ("LOAD_CONST", 1 / 15))), ("JUMP_BACKWARD", "next"),
+        "end", sprite, *call("runAction", *new("RepeatForever", *new("Sequence", ("LOAD_FAST", "steps"))), count=1), ("POP_TOP", 0),
+        sprite, *call("setAnchorPoint", *made("Vec2", ("LOAD_CONST", (0, 0))), count=1), ("POP_TOP", 0),
+        sprite, *call("setScale", *width, ("LOAD_CONST", side), ("BINARY_OP", DIVIDED), count=1), ("POP_TOP", 0)]
+
+
+def osiris_moving_picture(table):
+    """His moving portrait, for his sixth talent.
+
+    CommonRoleSlotBaseUI.SetDynamicAvatorSprite, what every place with a moving portrait calls (but one, see osiris_ring), for the character in data:
+        def moving(image, data, premium=None, old=old):
+            if data["roleID"] != ROLE:
+                return old(image, data) if premium is None else old(image, data, premium)
+            if not data.get("forceShowDynamic") and not (data.get("showDynamic") and CharacterUtil.GetShowDynamic(ROLE)):
+                return None
+            LOAD_UI_TEXTURE(image, NOBODY)
+            sprite = ...    # osiris_frames, as wide as image.getLayoutSize()
+            return sprite"""
+    image = ("LOAD_FAST", "image")
 
     def other(*names):
         return [("PUSH_NULL", 0), ("LOAD_FAST", "old"), *[("LOAD_FAST", name) for name in names], ("PRECALL", len(names)), ("CALL", len(names)),
@@ -466,20 +507,55 @@ def osiris_moving_picture(table):
         ("LOAD_CONST", 0), ("LOAD_CONST", ("CharacterUtil",)), ("IMPORT_NAME", "NewGUI.GUIView.CharacterUI"), ("IMPORT_FROM", "CharacterUtil"),
         ("STORE_FAST", "util"), ("POP_TOP", 0), ("LOAD_FAST", "util"), *call("GetShowDynamic", ("LOAD_CONST", osiris.ROLE)),
         ("POP_JUMP_FORWARD_IF_TRUE", "show"), "still", ("LOAD_CONST", None), ("RETURN_VALUE", 0),
-        "show", ("LOAD_CONST", 0), ("LOAD_CONST", None), ("IMPORT_NAME", "cc"), ("STORE_FAST", "cc"), *new("Sprite"), ("STORE_FAST", "sprite"),
-        sprite, *call("updateWithFile", ("LOAD_CONST", osiris.MOVING + ".png"), *made("Rect", ("LOAD_CONST", frames[0])), count=2), ("POP_TOP", 0),
-        image, *call("addChild", sprite), ("POP_TOP", 0), ("LOAD_CONST", 0), ("LOAD_CONST", None), ("IMPORT_NAME", "builtins"),
+        "show", ("LOAD_CONST", 0), ("LOAD_CONST", None), ("IMPORT_NAME", "builtins"),
         *call("LOAD_UI_TEXTURE", image, ("LOAD_CONST", NOBODY)), ("POP_TOP", 0),
-        ("BUILD_LIST", 0), ("STORE_FAST", "steps"), ("LOAD_CONST", frames), ("GET_ITER", 0),
-        "next", ("FOR_ITER", "end"), ("STORE_FAST", "frame"),
-        *step(new("CallFunc", ("LOAD_CONST", 0), ("LOAD_CONST", None), ("IMPORT_NAME", "functools"),
-                  *call("partial", sprite, ("LOAD_ATTR", "setTextureRect"), *made("Rect", ("LOAD_FAST", "frame")), count=2))),
-        *step(new("DelayTime", ("LOAD_CONST", 1 / 15))), ("JUMP_BACKWARD", "next"),
-        "end", sprite, *call("runAction", *new("RepeatForever", *new("Sequence", ("LOAD_FAST", "steps"))), count=1), ("POP_TOP", 0),
-        sprite, *call("setAnchorPoint", *made("Vec2", ("LOAD_CONST", (0, 0))), count=1), ("POP_TOP", 0),
-        sprite, *call("setScale", image, *call("getLayoutSize"), ("LOAD_ATTR", "width"), ("LOAD_CONST", side), ("BINARY_OP", DIVIDED), count=1),
-        ("POP_TOP", 0), sprite, ("RETURN_VALUE", 0), values=("util", "cc", "sprite", "steps", "frame"))
+        *osiris_frames([image], [image, *call("getLayoutSize"), ("LOAD_ATTR", "width")]),
+        ("LOAD_FAST", "sprite"), ("RETURN_VALUE", 0), values=("util", "cc", "sprite", "steps", "frame"))
     return replace(table, "CommonItemUI", "CommonRoleSlotBaseUI", "SetDynamicAvatorSprite", moving, package="NewGUI.GUIView.CommonUI", more=(None,))
+
+
+def osiris_ring(table):
+    """The same portrait in the ring below the sixth talent, which has a way of its own to the sprite frames.
+
+    CharacterTreeUI.ShowDynamicAvatar:
+        def ring(self, roleID, itemID=None, old=old):
+            if roleID != ROLE:
+                return old(self, roleID, itemID)
+            old(self, LIKE, None)    # shows the ring and clears what was in it
+            if self.dynamicAvatarSprite:
+                self.dynamicAvatarSprite.stopAllActions()
+                self.dynamicAvatarSprite.removeFromParent()
+            sprite = ...             # osiris_frames, in self.dynamicAvatarNode["PanelRole"]
+            self.dynamicAvatarSprite = sprite"""
+    this = ("LOAD_FAST", "self")
+    panel = [this, ("LOAD_ATTR", "dynamicAvatarNode"), ("LOAD_CONST", "PanelRole"), ("BINARY_SUBSCR", 0)]
+    was = [this, ("LOAD_ATTR", "dynamicAvatarSprite")]
+
+    def old(*arguments):
+        return [("PUSH_NULL", 0), ("LOAD_FAST", "old"), this, *arguments, ("PRECALL", 3), ("CALL", 3)]
+    ring = function(
+        table, "ring", ("self", "roleID", "itemID", "old"), ("RESUME", 0),
+        ("LOAD_FAST", "roleID"), ("LOAD_CONST", osiris.ROLE), ("COMPARE_OP", "=="), ("POP_JUMP_FORWARD_IF_TRUE", "his"),
+        *old(("LOAD_FAST", "roleID"), ("LOAD_FAST", "itemID")), ("RETURN_VALUE", 0),
+        "his", *old(("LOAD_CONST", osiris.LIKE), ("LOAD_CONST", None)), ("POP_TOP", 0), *was, ("POP_JUMP_FORWARD_IF_FALSE", "clear"),
+        *was, *call("stopAllActions"), ("POP_TOP", 0), *was, *call("removeFromParent"), ("POP_TOP", 0),
+        "clear", *osiris_frames(panel, [*panel, *call("getContentSize"), ("LOAD_ATTR", "width")]),
+        ("LOAD_FAST", "sprite"), this, ("STORE_ATTR", "dynamicAvatarSprite"), ("LOAD_CONST", None), ("RETURN_VALUE", 0),
+        values=("cc", "sprite", "steps", "frame"))
+    return replace(table, "CharacterTreeUI", "CharacterTreeUI", "ShowDynamicAvatar", ring, package="NewGUI.GUIView.CharacterUI", more=(None,))
+
+
+def osiris_signature(table):
+    """His signature on the page where he ascends. The client has the names in the table of the characters' stories, and he has none.
+
+    CharacterStoryTools.GetRoleSignImg:
+        def signature(role, old):
+            return PICTURE if role == ROLE else old(role)"""
+    signature = function(
+        table, "signature", ("role", "old"), ("RESUME", 0), ("LOAD_FAST", "role"), ("LOAD_CONST", osiris.ROLE), ("COMPARE_OP", "=="),
+        ("POP_JUMP_FORWARD_IF_FALSE", "other"), ("LOAD_CONST", osiris.SIGNATURE_PICTURE if os.path.isfile(osiris.SIGNATURE) else NOBODY),
+        ("RETURN_VALUE", 0), "other", ("PUSH_NULL", 0), ("LOAD_FAST", "old"), ("LOAD_FAST", "role"), ("PRECALL", 1), ("CALL", 1), ("RETURN_VALUE", 0))
+    return replace(table, "CharacterStoryTools", None, "GetRoleSignImg", signature, package="NewGUI.GUIView.CharacterStoryUI")
 
 
 def osiris_draw_pictures(table):
@@ -608,9 +684,10 @@ def rows(new):
         for path, more in new.items() for *folder, name in [path.split("/")] for like, key, row in more]
     if any(key == "h113" for _, key, _ in new.get("RoleData", ())):
         bodies.extend(osiris_preview_role(table))
-        bodies.extend((*osiris_result(table), osiris_film(table), *osiris_films(table), osiris_hover(table), osiris_float(table), *osiris_ghost(table)))
+        bodies.extend((*osiris_result(table), osiris_film(table), *osiris_films(table), osiris_hover(table), osiris_float(table), osiris_mark_place(table),
+                       *osiris_ghost(table), *osiris_texts(table), osiris_signature(table)))
     if any("newRoleIcon" in row for _, _, row in new.get("RoleData", ())):
-        bodies.extend((osiris_small_picture(table), osiris_moving_picture(table)))
+        bodies.extend((osiris_small_picture(table), osiris_moving_picture(table), osiris_ring(table)))
     if new.get("GachaPoolData"):
         bodies.extend(osiris_draw_pictures(table))
         bodies.extend(osiris_draws(table, osiris.PICTURES["gachaImage"] if osiris.has_pictures() else "gacha_yx_" + osiris.LIKE))

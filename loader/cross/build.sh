@@ -19,7 +19,7 @@ for f in $SRC $FSR; do o=$O/$(echo $f | tr / _).o
 xargs -P$(nproc) -I{} sh -c '{} || echo "FAILED: {}"' < $O/commands | tee $O/said; ! grep -q "^FAILED" $O/said
 D=$(python3 -c "import ziglang, os; print(os.path.dirname(ziglang.__file__))")
 for u in mfuuid uuid; do python3 -m ziglang cc $T -O2 -w -c $D/lib/libc/mingw/libsrc/$u.c -o $O/lib_$u.o; done
-echo "1 ICON \"$L/../launcher/assets/lightkeeper.ico\"" > $O/icon.rc; x86_64-w64-mingw32-windres $O/icon.rc -O coff -o $O/icon.o
+echo "1 ICON \"$L/../launcher/assets/icon.ico\"" > $O/icon.rc; x86_64-w64-mingw32-windres $O/icon.rc -O coff -o $O/icon.o
 python3 -m ziglang c++ $T -s -o $OUT $(for f in $SRC $FSR; do echo $O/$(echo $f | tr / _).o; done) $O/lib_*.o $O/icon.o \
   -lbcrypt -lws2_32 -luser32 -lgdi32 -lpsapi -lwinmm -lavrt -lole32 -lkernel32 -lapi-ms-win-core-synch-l1-2-0 -Wl,--stack,16777216
 ls -la $OUT

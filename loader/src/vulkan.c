@@ -28,8 +28,8 @@ void window_client_size(int *w, int *h);  // that of the window: another one wit
 void window_picture(int cw, int ch, int *x, int *y, int *w, int *h);
 #include "vk_draw_size.h"
 #include "own_body.h"
-
 #include "driver_guard.h"
+
 static HMODULE g_vk;
 static VkInstance g_vk_last_instance;  // for instance-level lookups made from device creation
 static VkDevice g_dev;                 // last created device (frame capture, present)
@@ -277,7 +277,7 @@ volatile LONG g_vk_capture_now;  // set by the window message WM_APP+64 (tests):
 static struct { VkQueue q; uint32_t family; } g_queues[16];
 static int g_nqueues;
 static struct { VkSwapchainKHR sc; VkFormat fmt; VkExtent2D ext, window; uint32_t n; VkImage img[16]; } g_sc;  // ext, img: those of the game
-static volatile long g_presents;
+volatile LONG g_presents;
 
 static bool swapchain_size_changed(VkSwapchainKHR sc) {
     if (!sc || sc != g_sc.sc) return false;

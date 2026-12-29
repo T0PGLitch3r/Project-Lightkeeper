@@ -14,6 +14,7 @@ Both sides need the same rows: the server gets them with its tables (add), the c
 (hotfix.rows)."""
 import asyncio
 import functools
+import json
 import os
 import time
 
@@ -162,8 +163,51 @@ SMALL = "icon_creation_305"  # in the place of the name of the first one and "_x
 MOVING, FRAMES, IN_A_LINE, CELL, BORDER = "card_l_Pandora7", 90, 9, 164, 2
 
 
+# His mark on an enemy with the weak point. The client gives that point an effect of his own (Buff2711), but its row leads to the purple star of
+# Umeko. This one is a plain picture that nothing in the game uses, and the loader puts the player's into it (loader/src/portrait.c).
+MARK = os.path.join(os.path.dirname(PORTRAIT), "mark.dat")
+MARK_EFFECT, MARK_LOOKS, MARK_SIZE = "e113a1_weakness", ["Effect/Effect_raid/raid1/item/Raid1_UI_plane01"], 0.8
+
+# His signature on the page where he ascends, also from the player. Without it that place is empty: the client would show a white square.
+SIGNATURE = os.path.join(os.path.dirname(PORTRAIT), "signature.dat")
+SIGNATURE_PICTURE = "img_tower_icon_bg_FeatheredArrowDamageIncrease_06"
+
+
 def rows():
-    """ROWS, with his own pictures if they are there."""
+    """ROWS, with his own pictures and his mark if they are there."""
+    known = pictured()
+    if os.path.isfile(MARK):
+        known = {**known, "BaseModel": [*known.get("BaseModel", ()), (MARK_EFFECT, MARK_EFFECT, {
+            "modelFile": MARK_LOOKS, "fpsModelFile": MARK_LOOKS, "s": [MARK_SIZE] * 3})]}
+    return known
+
+
+# His texts in the other languages of the game, from the mod: {language: {the English text of ROWS: how it is there}}. The names are those of the
+# client's files (LANG_2_NAME in Public.Localize), the numbers its LanguageEnum. It has more, but only lets one choose these (SUPPERT_LANGUAGE_SET).
+TRANSLATED = os.path.join(os.path.dirname(PORTRAIT), "texts.json")
+LANGUAGES = {"cn": 1, "hk": 2, "en": 3, "ja": 4, "es_la": 9}
+SHOWN = "name", "desc", "bgDesc", "getDesc", "SkillName", "tipTitle", "tipDesc", "detailedDesc"  # what of a row the player reads
+LONGEST = 2000
+
+
+def english():
+    """Every text of his that the player reads."""
+    return {row[name] for rows in ROWS.values() for _, _, row in rows for name in SHOWN if isinstance(row.get(name), str)}
+
+
+def texts():
+    """{number of the language: {English text: translation}}. Only texts of his: a mod changes no others. Without the file he stays English."""
+    try:
+        with open(TRANSLATED, encoding="utf-8") as file:
+            said = json.load(file)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    ours = english()
+    return {LANGUAGES[language]: known for language, more in (said.items() if isinstance(said, dict) else ()) if language in LANGUAGES and isinstance(more, dict)
+            if (known := {text: new for text, new in more.items() if text in ours and isinstance(new, str) and 0 < len(new) <= LONGEST})}
+
+
+def pictured():
     if not has_pictures():
         return ROWS
     shown = {"RoleData": {**PICTURES, "avatarFrameNum": FRAMES}, "DestinyCardData": {"icon": CARD_PICTURE}}
