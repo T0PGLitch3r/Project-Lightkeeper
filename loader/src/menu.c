@@ -12,6 +12,7 @@
 //   say|number|Text                   a short message, once for each number
 #include "menu.h"
 #include "menu_vk.h"
+#include "menu_font.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,11 +35,12 @@ typedef struct { float x, y, w, h; } rectf;
     X(GdipCreatePath, (int, void **)) X(GdipAddPathArc, (void *, float, float, float, float, float, float)) X(GdipClosePathFigure, (void *)) X(GdipDeletePath, (void *)) X(GdipFillPath, (void *, void *, void *)) X(GdipDrawPath, (void *, void *, void *)) \
     X(GdipFillEllipse, (void *, void *, float, float, float, float)) X(GdipCreateFontFamilyFromName, (const wchar_t *, void *, void **)) X(GdipCreateFont, (void *, float, int, int, void **)) X(GdipDeleteFont, (void *)) \
     X(GdipStringFormatGetGenericTypographic, (void **)) X(GdipCloneStringFormat, (void *, void **)) X(GdipSetStringFormatFlags, (void *, int)) X(GdipSetStringFormatTrimming, (void *, int)) X(GdipSetStringFormatAlign, (void *, int)) X(GdipSetStringFormatLineAlign, (void *, int)) \
-    X(GdipDrawString, (void *, const wchar_t *, int, void *, const rectf *, void *, void *)) X(GdipMeasureString, (void *, const wchar_t *, int, void *, const rectf *, void *, rectf *, int *, int *)) X(GdipSetClipRect, (void *, float, float, float, float, int)) X(GdipResetClip, (void *))
+    X(GdipDrawString, (void *, const wchar_t *, int, void *, const rectf *, void *, void *)) X(GdipMeasureString, (void *, const wchar_t *, int, void *, const rectf *, void *, rectf *, int *, int *)) X(GdipSetClipRect, (void *, float, float, float, float, int)) X(GdipResetClip, (void *)) X(GdipFlush, (void *, int))
 #define X(n, a) static int (WINAPI *n) a;
 GP(X)
 #undef X
 static void *g_format, *g_family[2];
+static bool g_own_font;  // that of menu_font.c
 
 static bool gdip(void) {
     static int ok;
@@ -55,7 +57,8 @@ static bool gdip(void) {
     GdipSetStringFormatFlags(g_format, 0x1000 | 0x800); GdipSetStringFormatTrimming(g_format, 3); GdipSetStringFormatLineAlign(g_format, 1);
     const wchar_t *names[2][3] = { { L"Segoe UI", L"Arial", L"Liberation Sans" }, { L"Segoe UI Semibold", L"Arial", L"Liberation Sans" } };
     for (int k = 0; k < 2; k++) for (int i = 0; i < 3 && !g_family[k]; i++) if (GdipCreateFontFamilyFromName(names[k][i], NULL, &g_family[k])) g_family[k] = NULL;
-    if (!g_family[0] || !g_family[1]) LOGW("menu: none of its fonts is there, so it has no text");
+    g_own_font = g_menu_in_picture || !g_family[0] || !g_family[1];  // a console may name a font and have none
+    LOGI("menu: its text is drawn with %s", g_own_font ? "the font in this program" : "a font of Windows");
     return true;
 }
 
@@ -171,7 +174,13 @@ static void round_(rectf r, float d, UINT32 c, UINT32 line) {
     GdipDeletePath(p);
 }
 static void dot(float x, float y, float d, UINT32 c) { void *b; GdipCreateSolidFill(c, &b); GdipFillEllipse(g_g, b, (x - d / 2) * g_s, (y - d / 2) * g_s, d * g_s, d * g_s); GdipDeleteBrush(b); }
+static font_page g_page_bits;  // where font_text draws
 static void text(const wchar_t *s, rectf r, float size, bool strong, UINT32 c, int align) {  // align: 0 left, 1 middle, 2 right
+    if (g_own_font) {
+        GdipFlush(g_g, 1);
+        font_text(&g_page_bits, s, r.x * g_s, r.y * g_s, r.w * g_s, r.h * g_s, size * g_s, strong, c, align);
+        return;
+    }
     void *f, *b;
     rectf p = { r.x * g_s, r.y * g_s, r.w * g_s, r.h * g_s };
     if (!s[0] || GdipCreateFont(g_family[strong], size * g_s, 0, 2, &f)) return;
@@ -282,6 +291,7 @@ static void draw_menu(void) {
     rectf v = view();
     fill((rectf){ 1, v.y - 1, w - 2, 1 }, BORDER);
     GdipSetClipRect(g_g, 0, v.y * g_s, g_w, v.h * g_s, 0);
+    g_page_bits.top = (int)(v.y * g_s + 0.5f); g_page_bits.bottom = (int)((v.y + v.h) * g_s + 0.5f);
     g_full = 12;
     float y = v.y + 6 - g_scroll;
 
@@ -296,6 +306,7 @@ static void draw_menu(void) {
         round_((rectf){ w - 8, v.y + 2 + (v.h - 4 - bar) * g_scroll / (g_full - v.h), 4, bar }, 2, 0xFF33466E, 0);
     }
     GdipResetClip(g_g);
+    g_page_bits.top = 0; g_page_bits.bottom = g_page_bits.h;
     fill((rectf){ 1, v.y + v.h, w - 2, 1 }, BORDER);
     if (GetTickCount64() < g_toast_until) text(g_toast, (rectf){ SIDE, h - FOOT, w - 2 * SIDE, FOOT }, 12.5f, true, 0xFFFFD27A, 1);
     else text(g_pad == 2 ? L"L1+R3 close   \x2022   L1 R1 page   \x2022   D-pad and Cross   \x2022   L2 R2 scroll" :
@@ -315,6 +326,7 @@ static void show(HWND to, int x, int y, int w, int h, void (*draw)(void)) {
     if (bm) {
         HGDIOBJ old = SelectObject(dc, bm);
         g_w = w; g_h = h;
+        g_page_bits = (font_page){ bits, w, h, 0, h };
         GdipCreateBitmapFromScan0(w, h, w * 4, 0xE200B, bits, &image);
         GdipGetImageGraphicsContext(image, &g_g);
         GdipSetSmoothingMode(g_g, 4); GdipSetTextRenderingHint(g_g, 4);

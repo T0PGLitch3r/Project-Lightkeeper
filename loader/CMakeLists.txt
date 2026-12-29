@@ -34,6 +34,8 @@ add_executable(drloader
   src/window.c
   src/menu.c
   src/menu_vk.c
+  src/menu_font.c
+  src/menu_font.S
   src/text_input.c
   src/vulkan.c
   src/driver_guard.c
@@ -70,6 +72,8 @@ add_executable(drloader
   src/asm_sysv.S
 )
 
+set_source_files_properties(src/menu_font.S PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+  OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/Barlow-Regular.ttf;${CMAKE_CURRENT_SOURCE_DIR}/assets/Barlow-SemiBold.ttf")
 set_source_files_properties(src/title_logo.S PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/assets"
   OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/assets/title_logo.bin")
 target_compile_definitions(drloader PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)

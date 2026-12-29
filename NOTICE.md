@@ -49,6 +49,9 @@ This permission is only about the code of this project. It gives no right to cop
 - **CPython**: `tools/cpython311.json.gz` is what CPython 3.11 makes (bytecode) of parts of its own standard library, to compare with.
   Copyright (c) 2001 Python Software Foundation. All rights reserved. Python Software Foundation License Version 2. The `.zip` of a release also has a
   part of CPython 3.14 in `python/`, with its license in `python/LICENSE.txt`; it is not in this repository.
+- **Barlow**: the text of the mod menu on a console, `loader/assets/Barlow-*.ttf`, unchanged, <https://github.com/jpt/barlow>. Copyright 2017 The Barlow Project
+  Authors. SIL Open Font License 1.1, in `loader/assets/Barlow-OFL.txt`.
+- **stb_truetype** by Sean Barrett: `loader/third_party/stb_truetype.h`, unchanged, <https://github.com/nothings/stb>. MIT license or public domain, see the end of the file.
 - **Jost**: the word "PROJECT" in `loader/assets/title_logo.png` is set in this font, <https://github.com/indestructible-type/Jost>.
   Copyright 2020 The Jost Project Authors. SIL Open Font License 1.1; the font itself is not in this repository.
 

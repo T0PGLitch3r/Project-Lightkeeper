@@ -55,7 +55,8 @@ Start it in Playden. The server needs some seconds before the game appears.
 
 - **Your save** on the PS5 is `runtime-ps5-test/gate_db.json`, apart from the one of the PC. To go on with the character of the PC, copy `runtime/gate_db.json` into
   `runtime-ps5-test` while the game is closed. Keep a copy of the one that it replaces.
-- **Mod menu:** **L1 + R3** opens and closes it ([`mod_menu.md`](mod_menu.md) has all buttons). It is drawn into the picture of the game. This has not been tried on a PS5 yet; if it does not show, look for lines with `menu:` in `runtime-ps5-test/drloader.log`.
+- **Mod menu:** **L1 + R3** opens and closes it ([`mod_menu.md`](mod_menu.md) has all buttons). It is drawn into the picture of the game. It opens and can be used on a PS5. Its letters come from a font inside the program, as a console has none.
+- **Colours too bright or pale:** the lines `the screen takes format` and `vkCreateSwapchainKHR` in `runtime-ps5-test/drloader.log` say which kind of picture the console offers and which one the game got.
 - `--run-seconds 0` means until you close it. `--width` and `--height` are the size of the picture.
 
 ## If something goes wrong

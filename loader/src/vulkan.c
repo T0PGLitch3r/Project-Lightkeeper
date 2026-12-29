@@ -29,6 +29,7 @@ void window_picture(int cw, int ch, int *x, int *y, int *w, int *h);
 #include "vk_draw_size.h"
 #include "own_body.h"
 #include "menu_vk.h"
+#include "menu.h"
 #include "driver_guard.h"
 
 static HMODULE g_vk;
@@ -314,8 +315,8 @@ static SYSV VkResult vk_CreateSwapchainKHR(VkDevice dev, const VkSwapchainCreate
     c.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
     if (c.compositeAlpha != VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR) c.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
     VkResult r = real(dev, &c, NULL, out);
-    LOGI("vulkan: vkCreateSwapchainKHR %ux%u format %d, %u images, present mode %d = %d", c.imageExtent.width, c.imageExtent.height,
-         c.imageFormat, c.minImageCount, c.presentMode, r);
+    LOGI("vulkan: vkCreateSwapchainKHR %ux%u format %d, colour space %d, %u images, present mode %d = %d", c.imageExtent.width, c.imageExtent.height,
+         c.imageFormat, c.imageColorSpace, c.minImageCount, c.presentMode, r);
     VkRect2D place = { { 0, 0 }, c.imageExtent };
     if (r == VK_SUCCESS && other_size) {
         int x, y, w, h;
@@ -365,6 +366,30 @@ static void surface_size(VkSurfaceCapabilitiesKHR *c) {
 static SYSV VkResult vk_GetSurfaceCapabilities(VkPhysicalDevice pd, VkSurfaceKHR s, VkSurfaceCapabilitiesKHR *out) {
     VkResult r = ((PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR)p_gipa(g_vk_last_instance, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR"))(pd, s, out);
     if (!r) surface_size(out);
+    return r;
+}
+// Which pictures the screen takes. The game paints colours that are ready for the screen; in a picture of the kind _SRGB, or of another colour space,
+// they are made brighter once more. A console may offer those first (Windows does not), so the game only hears of the plain ones, if there are any.
+static bool plain(VkSurfaceFormatKHR f) {
+    return f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR && (f.format == VK_FORMAT_R8G8B8A8_UNORM || f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_A8B8G8R8_UNORM_PACK32);
+}
+static SYSV VkResult vk_GetSurfaceFormats(VkPhysicalDevice pd, VkSurfaceKHR s, uint32_t *n, VkSurfaceFormatKHR *out) {
+    PFN_vkGetPhysicalDeviceSurfaceFormatsKHR real = (void *)p_gipa(g_vk_last_instance, "vkGetPhysicalDeviceSurfaceFormatsKHR");
+    if (!g_menu_in_picture) return real(pd, s, n, out);
+    VkSurfaceFormatKHR all[64];
+    uint32_t have = 64, k = 0;
+    VkResult r = real(pd, s, &have, all);
+    if (r < 0) return r;
+    static bool told;
+    for (uint32_t i = 0; i < have && !told; i++) LOGI("vulkan: the screen takes format %d, colour space %d", all[i].format, all[i].colorSpace);
+    told = true;
+    for (uint32_t i = 0; i < have; i++) if (plain(all[i])) all[k++] = all[i];
+    if (k) have = k;
+    else LOGW("vulkan: none of these is a plain one, the colours may be wrong");
+    if (!out) { *n = have; return VK_SUCCESS; }
+    r = *n < have ? VK_INCOMPLETE : VK_SUCCESS;
+    if (*n > have) *n = have;
+    memcpy(out, all, *n * sizeof *all);
     return r;
 }
 static SYSV VkResult vk_GetSurfaceCapabilities2(VkPhysicalDevice pd, const VkPhysicalDeviceSurfaceInfo2KHR *s, VkSurfaceCapabilities2KHR *out) {
@@ -628,6 +653,7 @@ static const struct { const char *name; void *fn; } g_custom[] = {
     { "vkGetSwapchainImagesKHR", (void *)vk_GetSwapchainImagesKHR },
     { "vkDestroySwapchainKHR", (void *)vk_DestroySwapchainKHR },
     { "vkGetPhysicalDeviceSurfaceCapabilitiesKHR", (void *)vk_GetSurfaceCapabilities },
+    { "vkGetPhysicalDeviceSurfaceFormatsKHR", (void *)vk_GetSurfaceFormats },
     { "vkGetPhysicalDeviceSurfaceCapabilities2KHR", (void *)vk_GetSurfaceCapabilities2 },
     { "vkAcquireNextImageKHR", (void *)vk_AcquireNextImageKHR },
     { "vkQueuePresentKHR", (void *)vk_QueuePresentKHR },
