@@ -2,6 +2,7 @@
 # build.sh OUT.apk: the app (arm64 for phones, x86_64 for emulators and Chromebooks)
 # It needs what android/README.md lists, and first native code of python/ and server/build.sh. The key that signs it is LK_KEYSTORE
 # (its password LK_KEYSTORE_PASS); without one it makes a key of its own, and then the app cannot replace one with another key.
+# LK_RES: another folder with the pictures of java/res, for a copy with an icon of your own.
 set -e; OUT=$(realpath -m "$1"); . "$(dirname "$0")/../env.sh"; J=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}; unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
 W=$(mktemp -d); cd $AND/app
 $AND/app/native/build.sh $WORK/so 2>&1 | grep -E "error" && exit 1
@@ -13,7 +14,7 @@ cp server/{phone,pages}.py server/{settings,graphics}.json $W/srv/; cp server/se
 cp $ROOT/LICENSE $ROOT/NOTICE.md $W/srv/
 (cd $W/srv; zip -q -r $W/assets/server.zip .)
 [ -d licences ] && cp -r licences $W/assets/
-aapt package -f -M java/AndroidManifest.xml -S java/res -A $W/assets -I $J -F $W/a.apk
+aapt package -f -M java/AndroidManifest.xml -S ${LK_RES:-java/res} -A $W/assets -I $J -F $W/a.apk
 # "density" among the configuration changes: this aapt is older than the word
 (cd $W; unzip -q -o a.apk AndroidManifest.xml; python3 -c "
 b = open('AndroidManifest.xml', 'rb').read(); o, n = (0x40002fff).to_bytes(4, 'little'), (0x40003fff).to_bytes(4, 'little'); assert b.count(o) >= 2; open('AndroidManifest.xml', 'wb').write(b.replace(o, n))"; zip -q a.apk AndroidManifest.xml)
