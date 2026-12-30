@@ -73,6 +73,7 @@ import leviathan
 import mail
 import missions
 import emotes
+import emotes_pack  # noqa: F401  it adds a kind of file
 import loadouts
 import mods
 import nine

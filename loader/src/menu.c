@@ -10,8 +10,10 @@
 //   go|id|Label|Hint                  one of a long list
 //   hud|Text                          what is shown while the menu is closed
 //   say|number|Text                   a short message, once for each number
+//   sound|number|ms|volume            the sound of an emote that plays (sound.h); 0: none
 #include "menu.h"
 #include "menu_vk.h"
+#include "sound.h"
 #include "menu_font.h"
 #include <math.h>
 #include <stdio.h>
@@ -66,7 +68,7 @@ static bool gdip(void) {
 enum kind { HEAD, NOTE, INFO, TOGGLE, BUTTON, SLIDER, SEARCH, GO };
 typedef struct { enum kind kind; int page; char id[64]; wchar_t label[96], hint[192]; float v, lo, hi, step; wchar_t unit[8]; } row;
 enum { PAGES = 10 };
-typedef struct { int pages, n; wchar_t page[PAGES][24]; wchar_t hud[600], say[200]; int said; row *rows; } model;
+typedef struct { int pages, n; wchar_t page[PAGES][24]; wchar_t hud[600], say[200]; int said, sound, ms, volume; row *rows; } model;
 static model *g_model;
 
 static void wide(const char *s, wchar_t *out, int n) { if (!MultiByteToWideChar(CP_UTF8, 0, s, -1, out, n)) out[n - 1] = 0; }
@@ -82,6 +84,7 @@ static model *parse(char *text) {
         if (!strcmp(f[0], "page")) { if (m->pages < PAGES) wide(f[1], m->page[m->pages++], 24); continue; }
         if (!strcmp(f[0], "hud")) { wide(f[1], m->hud, 600); continue; }
         if (!strcmp(f[0], "say")) { m->said = atoi(f[1]); wide(f[2], m->say, 200); continue; }
+        if (!strcmp(f[0], "sound")) { m->sound = atoi(f[1]); m->ms = atoi(f[2]); m->volume = atoi(f[3]); continue; }
         static const char *const kinds[] = { "head", "note", "info", "toggle", "button", "slider", "search", "go" };
         int k = 0;
         while (k < 8 && strcmp(kinds[k], f[0])) k++;
@@ -133,6 +136,7 @@ static DWORD WINAPI courier(void *unused) {
             ReleaseSRWLockExclusive(&g_lock);
             if (net_local_http_get(url, &body, &len) == 200) {
                 model *m = parse(body);
+                sound_say(m->sound, m->ms, m->volume);
                 if (!PostMessageW(g_menu, WM_MODEL, 0, (LPARAM)m)) drop(m);
             } else if (!more) Sleep(1000);  // not there yet
             free(body);
@@ -142,7 +146,7 @@ static DWORD WINAPI courier(void *unused) {
 }
 
 // ---- the picture ----
-enum { WIDTH = 440, HEIGHT = 640, TOP = 52, TABS = 40, FOOT = 30, SIDE = 16 };
+enum { WIDTH = 440, HEIGHT = 640, TOP = 52, FOOT = 30, SIDE = 16 };
 #undef TEXT
 #define TEXT 0xFFF0F3F8
 #define MUTED 0xFFA3B0C6
@@ -208,7 +212,10 @@ static float height(const row *r) {
     return r->kind == TOGGLE && !r->hint[0] ? 38 : h[r->kind];
 }
 static bool live(const row *r) { return r->kind >= TOGGLE; }
-static rectf view(void) { return (rectf){ 0, TOP + TABS, g_w / g_s, g_h / g_s - TOP - TABS - FOOT }; }
+// The names of the pages: up to five in one line, more in two
+static int tab_lines(void) { return g_model && g_model->pages > 5 ? 2 : 1; }
+static float tabs_high(void) { return tab_lines() * 32 + 8; }
+static rectf view(void) { const float top = TOP + tabs_high(); return (rectf){ 0, top, g_w / g_s, g_h / g_s - top - FOOT }; }
 static bool place_of(int index, rectf *out) {  // where a row is now
     float y = view().y + 6 - g_scroll;
     for (int i = 0; g_model && i < g_model->n; i++) {
@@ -275,7 +282,11 @@ static void draw_row(int i, rectf r) {
         break;
     }
 }
-static rectf tab(int k) { float w = (g_w / g_s - 2 * SIDE) / (g_model && g_model->pages ? g_model->pages : 1); return (rectf){ SIDE + k * w, TOP, w, TABS }; }
+static rectf tab(int k) {
+    const int all = g_model && g_model->pages ? g_model->pages : 1, each = (all + tab_lines() - 1) / tab_lines();
+    const float w = (g_w / g_s - 2 * SIDE + 6) / each;
+    return (rectf){ SIDE + k % each * w, TOP + k / each * 32, w - 6, 27 };
+}
 
 static void draw_menu(void) {
     float w = g_w / g_s, h = g_h / g_s;
@@ -286,8 +297,8 @@ static void draw_menu(void) {
     if (!g_model || !g_model->pages) { text(L"Waiting for the offline server...", (rectf){ 0, 0, w, h }, 14, false, MUTED, 1); return; }
     for (int k = 0; k < g_model->pages; k++) {
         rectf t = tab(k);
-        text(g_model->page[k], t, g_model->pages > 8 ? 10.5f : g_model->pages > 6 ? 11.5f : 13.5f, true, k == g_page ? TEXT : MUTED, 1);
-        if (k == g_page) round_((rectf){ t.x + 10, t.y + t.h - 5, t.w - 20, 3 }, 1.5f, BLUE, 0);
+        round_(t, 7, k == g_page ? 0xFF1D3157 : 0xFF0B1424, k == g_page ? BLUE : 0);
+        text(g_model->page[k], t, 13, true, k == g_page ? TEXT : MUTED, 1);
     }
     rectf v = view();
     fill((rectf){ 1, v.y - 1, w - 2, 1 }, BORDER);
@@ -514,7 +525,7 @@ static LRESULT CALLBACK menu_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g_moving = true; GetCursorPos(&g_grip); g_grip.x -= g_at.x; g_grip.y -= g_at.y;
             return 0;
         }
-        if (y < TOP + TABS) { for (int k = 0; g_model && k < g_model->pages; k++) { rectf t = tab(k); if (x >= t.x && x < t.x + t.w) turn(k); } redraw(); return 0; }
+        if (y < TOP + tabs_high()) { for (int k = 0; g_model && k < g_model->pages; k++) { rectf t = tab(k); if (x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h) turn(k); } redraw(); return 0; }
         int i = row_at(x, y);
         g_focus = i;
         if (i >= 0) { if (g_model->rows[i].kind == SLIDER) { g_drag = i; slide_to(x); } else use(i); }

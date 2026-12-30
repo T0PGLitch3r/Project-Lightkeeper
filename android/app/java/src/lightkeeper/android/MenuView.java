@@ -24,7 +24,7 @@ final class MenuView extends View {
         final List<String> pages = new ArrayList<>();
         final List<Row> rows = new ArrayList<>();
         String hud = "", say = "";
-        int said;
+        int said, sound, ms, volume;
         /** There is somebody in the game: before that the server only has a note. */
         boolean playing() { return pages.size() > 1; }
         Row row(String id) { for (Row r : rows) if (r.id.equals(id)) return r; return null; }
@@ -39,6 +39,7 @@ final class MenuView extends View {
             if (f[0].equals("page")) { m.pages.add(f[1]); continue; }
             if (f[0].equals("hud")) { m.hud = f[1]; continue; }
             if (f[0].equals("say")) { m.said = (int) number(f[1]); m.say = f[2]; continue; }
+            if (f[0].equals("sound")) { m.sound = (int) number(f[1]); m.ms = (int) number(f[2]); m.volume = (int) number(f[3]); continue; }
             Row r = new Row();
             r.kind = KINDS.indexOf(f[0]);
             r.page = m.pages.size() - 1;
@@ -58,7 +59,8 @@ final class MenuView extends View {
     // ---- the picture ----
     static final int WIDTH = 400;  // in units of a density-independent pixel, as all below
     private static final int SIDE = 14;
-    private final int TOP, TABS;  // the head with the name, and the names of the pages
+    private final int TOP;  // the head with the name
+    private final boolean bare;
     static final int TEXT = 0xFFF0F3F8, MUTED = 0xFFA3B0C6, BLUE = 0xFF6F9BEA, CONTROL = 0xFF15223D, BORDER = 0xFF1E2D4B, GOLD = 0xFFFFD27A, BACK = 0xF205080F, EDGE = 0xFF2A4270;
     private final Player player;
     private final float s;
@@ -78,7 +80,7 @@ final class MenuView extends View {
     MenuView(Context c, float scale, Player p, boolean bare) {
         super(c);
         TOP = bare ? 0 : 44;
-        TABS = bare ? 0 : 38;
+        this.bare = bare;
         s = scale;
         player = p;
         line.setStyle(Paint.Style.STROKE);
@@ -109,7 +111,14 @@ final class MenuView extends View {
     }
     private float wide() { return getWidth() / s; }
     private float high() { return getHeight() / s; }
-    private float bodyTop() { return TOP + TABS; }
+    /** The names of the pages: up to five in one line, more in two. */
+    private int tabLines() { return model.pages.size() > 5 ? 2 : 1; }
+    private RectF tab(int k) {
+        int lines = tabLines(), each = (Math.max(1, model.pages.size()) + lines - 1) / lines;
+        float w = (wide() - 2 * SIDE + 6) / each, x = SIDE + k % each * w, y = TOP + k / each * 31;
+        return new RectF(x, y, x + w - 6, y + 26);
+    }
+    private float bodyTop() { return bare ? TOP : TOP + tabLines() * 31 + 6; }
     private float bodyHeight() { return high() - bodyTop() - 6; }
 
     private List<String> wrap(Row r) {
@@ -193,10 +202,10 @@ final class MenuView extends View {
         c.drawLine((x - d) * s, (y + d) * s, (x + d) * s, (y - d) * s, line);
         line.setStrokeWidth(Math.max(1, s));
         if (model.pages.isEmpty()) { text(c, "Waiting for the offline server…", 0, 0, w, h, 14, false, MUTED, 1); return false; }
-        float[] at = tabs();
         for (int k = 0; k < model.pages.size(); k++) {
-            text(c, model.pages.get(k), at[k], TOP, at[k + 1] - at[k], TABS - 4, 13, true, k == page ? TEXT : MUTED, 1);
-            if (k == page) round(c, at[k] + 9, TOP + TABS - 5, at[k + 1] - at[k] - 18, 3, 1.5f, BLUE, 0);
+            RectF t = tab(k);
+            round(c, t.left, t.top, t.width(), t.height(), 7, k == page ? 0xFF1D3157 : 0xFF0B1424, k == page ? BLUE : 0);
+            text(c, model.pages.get(k), t.left, t.top, t.width(), t.height(), 12.5f, true, k == page ? TEXT : MUTED, 1);
         }
         round(c, 1, bodyTop() - 1, w - 2, 1, 0, BORDER, 0);
         return true;
@@ -270,11 +279,6 @@ final class MenuView extends View {
         for (int k = 0; k < n; k++) sum += at[k + 1] = ink.measureText(names.get(k)) / s;
         float more = (width - sum) / n;
         for (int k = 0; k < n; k++) at[k + 1] += at[k] + more;
-        return at;
-    }
-    private float[] tabs() {
-        float[] at = spread(model.pages, 13, wide() - 12);
-        for (int k = 0; k < at.length; k++) at[k] += 6;
         return at;
     }
 
@@ -376,7 +380,7 @@ final class MenuView extends View {
             if (scrolling) { gliding = now - lastTime < 80 && Math.abs(speed) > 60; lastTime = now; }
             else if (!sliding) {
                 if (downY < TOP) { if (downX > wide() - 52 && x > wide() - 60 && y < TOP + 10) player.close(); }
-                else if (downY < bodyTop()) { float[] at = tabs(); for (int k = 0; k < model.pages.size(); k++) if (x >= at[k] && x < at[k + 1]) turn(k); }
+                else if (downY < bodyTop()) { for (int k = 0; k < model.pages.size(); k++) if (tab(k).contains(x, y)) { turn(k); break; } }
                 else if (pressed != null && Math.abs(x - downX) < 24) tap(pressed, x, y);
             }
             pressed = null;

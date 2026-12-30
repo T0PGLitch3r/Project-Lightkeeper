@@ -33,6 +33,7 @@ add_executable(drloader
   src/shim_net.c
   src/window.c
   src/menu.c
+  src/sound.c
   src/menu_vk.c
   src/menu_font.c
   src/keyboard.c

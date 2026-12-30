@@ -221,13 +221,21 @@ for way in "set", "before", "after":
         game = Game(way, seed, turned if seed % 2 else None)
         for dance in ours:
             game.begin(dance)
+            game.said.clear()
             game.run(1.0)
             check(f"{way} {seed}: it has found out how", game.mem["way"] == way)
             since = game.mem["emote"]["since"]
-            check(f"{way} {seed} {dance.name}: it runs", game.mem["emote"]["state"] == "play" and not game.said)
+            check(f"{way} {seed} {dance.name}: it runs", game.mem["emote"]["state"] == "play" and game.said == [{"moves": 1}])
             wrong = []
             game.run(1.5, lambda: wrong.append(worst(game, dance, round((game.now - since) * dance.fps) % (len(dance.frames) - 1))))
             check(f"{way} {seed} {dance.name}: the bones point where they should ({max(wrong):.1f})", max(wrong) < 14)  # half a frame of the quick ones
+            game.said.clear()
+            game.space["emote"](game.player, "")
+            check(f"{way} {seed} {dance.name}: its end is told", game.said == [{"moves": 0}])
+            game.said.clear()
+            game.begin(dance)
+            game.run(0.5)
+            game.said.clear()
         lengths = [math.dist(tup(game.actor.now[n].translation), tup(game.actor.now[up].translation)) for n, up in enumerate(ABOVE) if up > 0 and up != 1]
         still = [math.dist(PLACES[n][2], PLACES[up][2]) for n, up in enumerate(ABOVE) if up > 0 and up != 1]
         check(f"{way} {seed}: no bone gets longer", max(abs(a - b) for a, b in zip(lengths, still)) < 1e-6)
@@ -250,6 +258,14 @@ game.begin(ours[0])
 game.run(1.0)
 check("a client that does not move says so", game.mem["emote"] is None and "report" in game.said[-1]["emote"] and "lightkeeper_emote_report" in " ".join(game.files))
 check("and leaves him alone", not game.actor.modifier.bones)
+
+once = emotes.Dance("Once", 30.0, ours[0].frames, None)
+game = Game("after", 2)
+game.begin(once)
+game.run(1.1)
+check("one that is not to go on is still there before its end", game.mem["emote"] is not None)
+game.run(0.4)
+check("and ends by itself", game.mem["emote"] is None and game.said == [{"moves": 1}, {"moves": 0}] and not game.actor.modifier.bones)
 
 # BVH, as Blender and motion capture write it: he stands as a T, y up, looking to +z. His left arm comes down by 90 degrees, his right knee goes back
 BVH = """HIERARCHY
@@ -336,7 +352,7 @@ for name, body in (("bad.bvh", "nonsense"), ("empty.bvh", ""), ("half.bvh", file
                    ("strange.bvh", "HIERARCHY\nROOT Tail\n{\n OFFSET 0 0 0\n CHANNELS 0\n}\nMOTION\nFrames: 2\nFrame Time: 0.03\n")):
     with open(os.path.join(folder, name), "w") as f:
         f.write(body)
-sys.modules["mods"] = mods = types.SimpleNamespace(tell=lambda text: said.append(text), FRESH_NAMES=os.path.join(folder, "sdcard", "n.json"), TOUCH=False)
+sys.modules["mods"] = mods = types.SimpleNamespace(tell=lambda text: said.append(text), FRESH_NAMES=os.path.join(folder, "sdcard", "n.json"), TOUCH=False, STATE={"music": 60})
 said, sent = [], []
 session = types.SimpleNamespace(log=lambda text: None, mods=types.SimpleNamespace(alive=True, say=lambda **what: sent.append(what)))
 mine = emotes.Emotes(session)
@@ -348,6 +364,15 @@ check("ours, his, and what is wrong with the others", [line[2] for line in lines
 mine.change("3")
 with open(os.path.join(folder, "sdcard", "lightkeeper_emote.bin"), "rb") as f:
     check("the client gets the file", f.read() == dance.pack() and sent == [{"do": ["emote", "/sdcard/lightkeeper_emote.bin"]}])
+check("no sound", mine.line() == ("sound", 0, 0, 0))
+mine.found[0] = types.SimpleNamespace(name="With sound", seconds=1, make=lambda: types.SimpleNamespace(pack=lambda: b"x", sound=b"y")), ""
+mine.change("0")
+check("a sound waits until the character moves", mine.sound[1] == b"y" and mine.line()[1] == 0)
+mine.moves(1)
+check("and plays then", mine.line()[1] == mine.sound[0] and mine.line()[3] == 60)
+mine.moves(0)
+check("and stops with him", mine.line()[1] == 0)
+sent.pop()
 mine.change("4")
 check("a file without a person says what is missing", "it has no pelvis" in mine.now and len(sent) == 1)
 mine.change("stop")

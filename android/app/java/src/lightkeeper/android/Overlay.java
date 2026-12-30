@@ -150,15 +150,21 @@ final class Overlay implements MenuView.Player {
             while (!over || !out.isEmpty()) {
                 String[] what = next(!there ? 1000 : open ? 200 : 400);
                 String answer = Overlay.get("/mods" + (what == null ? "" : "?set=" + what[0] + "&v=" + what[1]));
-                if (answer == null) { there = false; if (over) return; continue; }
+                if (answer == null) { there = false; if (over) break; continue; }
                 final MenuView.Model m = MenuView.parse(answer);
                 there = m.playing();
+                Sound.say(m.sound, m.ms, m.volume, new Sound.Source() { @Override public byte[] get(int number) { return bytes("/mods?sound=" + number); } });
                 if (!over) game.runOnUiThread(new Runnable() { @Override public void run() { if (!over) take(m); } });
             }
+            Sound.say(0, 0, 0, null);  // the game is not on the screen any more
         }
     }
     /** A page of the server on this phone, or null. */
     static String get(String path) {
+        byte[] b = bytes(path);
+        try { return b == null ? null : new String(b, "UTF-8"); } catch (UnsupportedEncodingException e) { return null; }
+    }
+    static byte[] bytes(String path) {
         try (Socket k = new Socket()) {
             k.connect(new InetSocketAddress("127.0.0.1", Server.PORT), 1000);
             k.setSoTimeout(4000);
@@ -167,9 +173,10 @@ final class Overlay implements MenuView.Player {
             byte[] c = new byte[16384];
             InputStream in = k.getInputStream();
             for (int n; (n = in.read(c)) > 0; ) b.write(c, 0, n);
-            String t = b.toString("UTF-8");
-            int at = t.indexOf("\r\n\r\n");
-            return at > 0 && t.startsWith("HTTP/1.1 200") ? t.substring(at + 4) : null;
+            byte[] all = b.toByteArray();
+            for (int i = 0; i + 3 < all.length; i++) if (all[i] == '\r' && all[i + 1] == '\n' && all[i + 2] == '\r' && all[i + 3] == '\n')
+                return new String(all, 0, i, "US-ASCII").startsWith("HTTP/1.1 200") ? Arrays.copyOfRange(all, i + 4, all.length) : null;
+            return null;
         } catch (IOException e) { return null; }
     }
 

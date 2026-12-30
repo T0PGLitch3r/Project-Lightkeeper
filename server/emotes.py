@@ -10,6 +10,7 @@ import math
 import os
 import re
 import struct
+import time
 
 BONES = ("pelvis", "spine0", "spine1", "spine2", "spine3", "neck", "head",
          *(f"{side}_{bone}" for side in "lr" for bone in ("clav", "upper", "fore", "hand", "thigh", "calf", "foot", "toe")))
@@ -20,13 +21,16 @@ TIDY = re.compile(r"[^A-Za-z0-9 '!?.,()&+-]")
 
 
 class Dance:
-    """frames: [(root, {bone: (dir, front)})], root in heights of the hip, 0 while he stands. It begins again at the frame `loop`."""
+    """frames: [(root, {bone: (dir, front)})], root in heights of the hip, 0 while he stands. It begins again at the frame `loop`; None: it ends.
+    sound: what loader/src/sound.h says, or None."""
+    sound = None
+
     def __init__(self, name, fps, frames, loop=0):
         self.name, self.fps, self.frames, self.loop = TIDY.sub("", name).strip()[:40] or "Emote", fps, frames, loop
 
     def pack(self):
         """For the client: magic, fps, frames, loop, bones; per frame 3 numbers for the root and 6 for each bone."""
-        out = [MAGIC, struct.pack("<f3I", self.fps, len(self.frames), min(self.loop, max(0, len(self.frames) - 2)), len(BONES))]
+        out = [MAGIC, struct.pack("<f3I", self.fps, len(self.frames), len(self.frames) if self.loop is None else min(self.loop, max(0, len(self.frames) - 2)), len(BONES))]
         line = struct.Struct(f"<{3 + 6 * len(BONES)}h")
         for root, bones in self.frames:
             numbers = [max(-32767, min(32767, round(v * UNIT / 2))) for v in root]
@@ -232,6 +236,7 @@ def complete(bones):
 
 
 READERS = {".bvh": bvh_list}
+SOUNDS = []  # who reads sounds, too
 
 
 # ---- ours ----
@@ -327,6 +332,8 @@ class Emotes:
 
     def __init__(self, session):
         self.session, self.found, self.seen, self.wrong = session, [], None, []
+        self.sound = self.playing = None  # that of the one he has picked: (number, bytes); since when it moves
+        self.numbers = 0
         self.turn = 0  # only the last one that he has picked is played
         self.now = ""  # what the client says about the one that runs
 
@@ -357,6 +364,7 @@ class Emotes:
             return mods.tell(f"{len(self.found)} emotes")
         if name == "stop":
             self.turn += 1
+            self.playing = None
             return self.session.mods.say(do=["emote", ""])
         number = int(name)
         if not self.session.mods.alive:
@@ -371,14 +379,15 @@ class Emotes:
         return mods.tell(f"{later.name}. Move to stop")
 
     def read(self, later):
-        """(what the client gets, None), or (None, what is wrong)."""
+        """(what the client gets, its sound, None), or (None, None, what is wrong)."""
         try:
-            return later.make().pack(), None
+            dance = later.make()
+            return dance.pack(), dance.sound, None
         except Exception as e:  # noqa: BLE001  anything can be in such a file
             self.session.log(f"emotes: {later.name}: {type(e).__name__}: {e}")
-            return None, f"{later.name}: " + (str(e) if type(e) is ValueError and str(e) else "it could not be read")
+            return None, None, f"{later.name}: " + (str(e) if type(e) is ValueError and str(e) else "it could not be read")
 
-    def play(self, turn, data, wrong):
+    def play(self, turn, data, sound, wrong):
         import mods
         if turn != self.turn:
             return
@@ -390,7 +399,20 @@ class Emotes:
         os.makedirs(near, exist_ok=True)
         with open(os.path.join(near, "lightkeeper_emote.bin"), "wb") as f:
             f.write(data)
+        self.numbers += 1
+        self.playing, self.sound = None, (self.numbers, sound) if sound else None
         self.session.mods.say(do=["emote", "/sdcard/lightkeeper_emote.bin"])
+
+    def moves(self, on):
+        """The client: it has begun, or it is over."""
+        self.playing = time.monotonic() if on else None
+
+    def line(self):
+        """For the menu, which has the sound: which one plays, for how many milliseconds, and how loud."""
+        import mods
+        if self.playing is None or not self.sound:
+            return "sound", 0, 0, 0
+        return "sound", self.sound[0], int(1000 * (time.monotonic() - self.playing)), int(mods.STATE["music"])
 
     def rows(self, add):
         import mods
@@ -400,6 +422,8 @@ class Emotes:
         if self.now:
             add("note", self.now)
         add("button", "em_stop", "Stop", "or just move")
+        if SOUNDS:
+            add("slider", "music", "Sound of emotes", mods.STATE["music"], 0, 100, 5, "%")
         place = None
         for number, (dance, where) in enumerate(self.found):
             if where != place:
@@ -409,5 +433,5 @@ class Emotes:
         for name, why in self.wrong:
             add("note", f"{name}: {why}")
         add("head", "Your own")
-        add("note", "Put .bvh files into the folder emotes " + ("in Lightkeeper on this phone." if mods.TOUCH else "next to the folder server."))
+        add("note", "Put .bvh or .bin files into the folder emotes " + ("in Lightkeeper on this phone." if mods.TOUCH else "next to the folder server."))
         add("button", "em_again", "Look into the folder again", "")

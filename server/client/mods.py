@@ -942,6 +942,8 @@ def _install():
     def settle():
         """The character moves by himself again."""
         e, mem["emote"] = mem["emote"], None
+        if e and e["state"] == "play":
+            answer(moves=0)
         if e and e.get("modifier") is not None:
             try:
                 e["modifier"].RemoveAll()
@@ -1027,6 +1029,11 @@ def _install():
     def play(e, now):
         at = (now - e["since"]) * e["fps"]
         last = e["frames"] - 1
+        if not e.get("told"):
+            e["told"] = True
+            answer(moves=1)
+        if at > last and e["loop"] >= e["frames"]:  # once is enough
+            return settle()
         if at > last:
             around = max(1, last - e["loop"])
             at = e["loop"] + (at - e["loop"]) % around

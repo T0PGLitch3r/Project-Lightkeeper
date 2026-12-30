@@ -24,13 +24,13 @@ NAMES, FRESH_NAMES = os.path.join(RUNTIME, "mod_names.json"), os.path.join(RUNTI
 TURN_BACK = "ClientOfflineLogic_landmineByVolumeMap"  # the areas out of bounds of a place (gate.PLACE_MAPS)
 HAVEN = 100101
 SWITCHES = "fly", "noclip", "fovon", "skate", "god", "ammo", "noturn"
-START = {**dict.fromkeys(SWITCHES, 0), "flyspeed": 18.0, "speed": 1.0, "fov": 95.0, "size": 1.0, "skatespeed": 24.0, "hud": 1, "whole": 1, "free": 1, "ride": 1,
+START = {**dict.fromkeys(SWITCHES, 0), "flyspeed": 18.0, "speed": 1.0, "fov": 95.0, "size": 1.0, "skatespeed": 24.0, "hud": 1, "whole": 1, "free": 1, "ride": 1, "music": 60,
          "forget": 0, "lift": 0, "fast": 0}  # the last two: buttons that a phone has for flying, up (1), down (-1) and faster
 CLIENTS = "fly", "noclip", "flyspeed", "speed", "fovon", "fov", "size", "skate", "skatespeed", "noturn", "whole", "lift", "fast", "free"  # up to the client
 PAD = False  # a console (embedded_entry.py): no keys either, but a controller
 TOUCH = False  # a phone (phone.py of the Android version): no keys to speak of
 ROOM = {}  # and there: kB of memory that stay free while the map loads (spare), and below which parts of it go again (least)
-KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free", "ride"  # and these stay after a restart
+KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free", "ride", "music"  # and these stay after a restart
 LOADED = os.path.join(RUNTIME, "sdcard", "lightkeeper_world.json")  # what the client tells about the map (client/mods.py, report)
 OURS = "lightkeeper"  # how the half in the client marks its own messages (battlepass.cs_Recharge__CheckRechargeValid)
 WAITS, TRIES = 12.0, 8  # seconds until it is sent again if it does not answer, and how often
@@ -305,6 +305,8 @@ class Mods:
             if not self.alive:
                 self.session.log("mods: they run inside the game")
             self.alive = True
+        if "moves" in said:
+            self.session.emotes.moves(said["moves"])
         if said.get("emote"):
             self.session.emotes.now = said["emote"]
             self.session.log(f"emotes: {said['emote']} {said.get('detail', '')}")
@@ -602,6 +604,7 @@ class Mods:
                 add("button", "skip", "Skip the first mission", "")
         lines.append("hud|" + self.hud())
         add("say", SAID["number"], SAID["text"])
+        add(*s.emotes.line())
         x, y, z = s.position or (0.0, 0.0, 0.0)
         add("page", "Move")
         if not hotfix.opnames():
@@ -724,6 +727,10 @@ def current():
 def web(path):
     """GET /mods, for loader/src/menu.c: (status, type, body)."""
     session, asked = current(), dict(urllib.parse.parse_qsl(path.partition("?")[2]))
+    if "sound" in asked:
+        sound = session and session.emotes.sound
+        good = sound and str(sound[0]) == asked["sound"]
+        return (200, "application/octet-stream", sound[1]) if good else (404, "text/plain", b"")
     if session is None:
         return 200, "text/plain", "page|Lightkeeper\nnote|Go into the game with your character first. Then the mods are here.\n".encode()
     if "set" in asked:
