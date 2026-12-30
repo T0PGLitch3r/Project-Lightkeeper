@@ -47,14 +47,14 @@ def names(whole, inside):
 
 uses, ours = {}, {name[:-3] for name in os.listdir(SERVER) if name.endswith(".py")}
 imports = set()
-for file in "emotes.py", "emotes_pack.py", "emotes_sound.py":
+for file in "emotes.py", "emotes_pack.py", "emotes_sound.py", "emotes_icon.py":
     whole = tree(file)
     for one, attributes in used(whole).items():
         uses.setdefault(one, set()).update(attributes)
     imports |= {alias.name for node in ast.walk(whole) if isinstance(node, ast.Import) for alias in node.names} & ours
 for one, wanted in NEEDS.items():
     check(f"what the emotes use of {one}", uses.get(one, set()), wanted)
-check("what they import of the server", imports - {"emotes", "emotes_pack", "emotes_sound"}, IMPORTS)
+check("what they import of the server", imports - {"emotes", "emotes_pack", "emotes_sound", "emotes_icon"}, IMPORTS)
 for file in "emotes.py", "bare/emotes.py":
     check(f"what the server needs of {file}", HAS - names(tree(file), "Emotes"), set())
 for file in "mods.py", "bare/mods.py":

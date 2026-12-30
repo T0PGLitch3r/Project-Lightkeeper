@@ -44,7 +44,9 @@ class Dance:
 
 
 class Later:
-    """A dance that is not read yet: its name, how long it is, and how to get it."""
+    """A dance that is not read yet: its name, how long it is, and how to get it. picture: how to get that of its tile, if it has one (emotes_icon.py)."""
+    picture = None
+
     def __init__(self, name, seconds, make):
         self.name, self.seconds, self.make = TIDY.sub("", name).strip()[:40] or "Emote", seconds, make
 
@@ -250,7 +252,8 @@ def person(root=(0.0, 0.0, 0.0), **turns):
 
     def bend(m, bone):
         ahead, left, round_ = (math.radians(v) for v in turns.get(bone, (0, 0, 0)))
-        return times(times(times(m, about((1, 0, 0), ahead)), about((0, 0, 1), -left)), about((0, 1, 0), round_))
+        hangs = 1.0 if bone[1:2] == "_" else -1.0  # what hangs down goes to his left the other way round than what stands up
+        return times(times(times(m, about((1, 0, 0), ahead)), about((0, 0, 1), hangs * left)), about((0, 1, 0), round_))
 
     def put(m, bone, along, face):
         bones[bone] = turn(m, along), turn(m, face)
@@ -335,6 +338,7 @@ CLIENT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "client", "emo
 FIRST, MANY = 1_930_000_000, 50_000_000  # the numbers that stand for them where the game has one for an emote. None of its own is there
 WAITS, TRIES = 12.0, 8  # seconds until the client's half is sent again if it does not answer, and how often
 LOUD = 60  # per cent
+PICTURES = "1"  # another one makes all of them again
 
 
 @functools.lru_cache(1)
@@ -358,6 +362,7 @@ class Emotes:
         self.sent, self.alive, self.tried, self.since, self.at = False, False, 0, 0.0, 0.0  # the half in the client
         self.shared = None, 0.0  # the list that the client has, and when to look again
         self.shown = {}  # (role, place) -> number, as the client has it
+        self.icons, self.drawing = {}, None  # number -> the picture for its tile, a file that the client can open; what is being made
 
     def look(self):
         """What is in the folder, if it has changed."""
@@ -426,12 +431,56 @@ class Emotes:
             return
         self.look()
         numbers, hint = {k: number for number, k in self.numbers.items()}, "Put your own .bvh or .bin files into the folder emotes"
-        found = [[numbers[k], one.name, os.path.splitext(where)[0] or hint] for k, (one, where) in enumerate(self.found)]
-        found += [[None, name, why] for name, why in self.wrong]
+        self.draw()
+        found = [[numbers[k], one.name, os.path.splitext(where)[0] or hint, self.icons.get(numbers[k])] for k, (one, where) in enumerate(self.found)]
+        found += [[None, name, why, None] for name, why in self.wrong]
         if found != self.shared[0]:
             self.say("dances", found)
         self.shared = found, now + 5
         self.wear()
+
+    def draw(self):
+        """The pictures of the tiles are made on the side, once. Until then a tile has the name on it."""
+        if self.drawing == self.seen:
+            return
+        self.drawing = self.seen
+        todo = [(number, self.found[k][0], self.found[k][1]) for number, k in self.numbers.items()]
+        when = {name: f"{size}{changed}" for name, size, changed in self.seen}
+
+        def done(icons, seen=self.seen):
+            if seen == self.drawing:
+                self.icons, self.shared = icons, (self.shared[0], 0.0)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # a test
+            return done(self.pictures(todo, when))
+        loop.run_in_executor(None, lambda: loop.call_soon_threadsafe(done, self.pictures(todo, when)))
+        return None
+
+    def pictures(self, todo, when):
+        import emotes_icon
+        import mods
+        place, icons = os.path.join(os.path.dirname(mods.FRESH_NAMES), "lightkeeper_icons"), {}
+        try:
+            os.makedirs(place, exist_ok=True)
+            old = {*os.listdir(place)}
+            for number, later, where in todo:
+                name = f"{number}_{hashlib.sha256((PICTURES + when.get(where, '')).encode()).hexdigest()[:8]}.png"
+                try:
+                    if name not in old:
+                        data = emotes_icon.made(later)
+                        with open(os.path.join(place, "new"), "wb") as f:
+                            f.write(data)
+                        os.replace(os.path.join(place, "new"), os.path.join(place, name))
+                    icons[number] = f"/sdcard/lightkeeper_icons/{name}"
+                except Exception as e:  # noqa: BLE001  then it has its name on the tile
+                    self.session.log(f"emotes: the picture of {later.name}: {type(e).__name__}: {e}")
+            for name in old - {path.rpartition("/")[2] for path in icons.values()}:
+                if name.endswith(".png"):
+                    os.remove(os.path.join(place, name))
+        except OSError as e:
+            self.session.log(f"emotes: pictures: {type(e).__name__}: {e}")
+        return icons
 
     # ---- his quick menu ----
     def chosen(self, role):

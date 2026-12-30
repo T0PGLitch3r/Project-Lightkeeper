@@ -41,6 +41,9 @@ functions of the client that say what an item is (`ItemUtil`, `CAReleaseUtils`) 
 the page where one sets it need nothing else. The server keeps them in `looks` under `own`, apart from the emotes of the game (`Emotes.equip`), and tells the client
 only once its half answers. So a save goes with a Lightkeeper without this mod as well.
 
+The pictures (`server/emotes_icon.py`) are files next to the client's own, `/sdcard/lightkeeper_icons`, made once. The client registers them with `MUI.AddExternalImageFileWithCallback` and shows
+them with `setExternalImage`, as the game does itself for the looks that a player has saved. It says when a picture is there. Until then, or if it cannot be read, a tile has the name.
+
 `python -I tools/test_emotes.py` tries all three on a made-up skeleton, and reads made-up files. A new kind of file is a function in `READERS`.
 
 An emote can have a sound (`Dance.sound`). `server/emotes_sound.py` takes it out of a `.bin` pack that has one. The program plays it next to that of the game: `loader/src/sound.c`, and `Sound.java` on a

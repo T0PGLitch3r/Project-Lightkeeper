@@ -5,13 +5,16 @@ import json
 import math
 import os
 import random
+import struct
 import sys
 import tempfile
 import types
+import zlib
 from unittest.mock import MagicMock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, "..", "server"))
+import emotes_icon  # noqa: E402
 import emotes  # noqa: E402
 
 real_open, good, bad = open, 0, 0
@@ -405,10 +408,34 @@ client.said.clear()
 now(mine)
 now(mine)
 (what, found), = client.said
-number = {name: k for k, name, _ in found}
-check("then the list, once", what == "dances" and [name for _, name, _ in found][:5] == ["Bounce", "Hello", "Robot", "My dance", "strange"])
+number = {name: k for k, name, *_ in found}
+icons = {name: path for _, name, _, path in found}
+check("each has a picture", all((path is None) == (number[name] is None) for name, path in icons.items() if name != "strange") and icons["strange"] is None)
+here = os.path.join(folder, "sdcard", "lightkeeper_icons")
+check("which is a file", {f"/sdcard/lightkeeper_icons/{name}" for name in os.listdir(here)} == {path for path in icons.values() if path})
+one = icons["Hello"].rpartition("/")[2]
+with open(os.path.join(here, one), "rb") as f:
+    data = f.read()
+wide, clear = emotes_icon.drawn(mine.found[1][0].make())
+check("of the right size", struct.unpack_from(">2I", data, 16) == (224, 224) == (wide, len(clear) // wide))
+raw = zlib.decompress(data[data.index(b"IDAT") + 4:-16])
+check("white, with what it lets through in the colour, too", bytes(raw[4 * (y * 224 + x) + y + 1 + k] for y in range(224) for x in range(224) for k in (0, 3)) == bytes(v for v in clear for _ in (0, 1)))
+real, emotes_icon.zlib = emotes_icon.zlib, None
+alone = emotes_icon.png(wide, clear)
+emotes_icon.zlib = real
+at = alone.index(b"IDAT")
+check("the same without zlib", zlib.decompress(alone[at + 4:-16]) == raw and struct.unpack_from(">I", alone, len(alone) - 16)[0] == zlib.crc32(alone[at:-16]))
+before = os.stat(os.path.join(here, one)).st_mtime_ns
+with open(os.path.join(here, "1_old.png"), "w") as f:
+    f.write("x")
+mine.drawing = None
+mine.draw()
+check("made once, and old ones go", os.stat(os.path.join(here, one)).st_mtime_ns == before and "1_old.png" not in os.listdir(here))
+waves = mine.found[1][0].make().frames
+check("he waves with his right hand, beside his head", all(bones["r_upper"][0][0] < -0.5 and bones["r_fore"][0][1] > 0 for _, bones in waves))
+check("then the list, once", what == "dances" and [name for _, name, *_ in found][:5] == ["Bounce", "Hello", "Robot", "My dance", "strange"])
 check("their numbers fit into the game's", all(emotes.FIRST <= k < emotes.FIRST + emotes.MANY + 9 for k in number.values() if k) and len({*number.values()}) == 6)
-check("the files that cannot be read are on it, too", [name for k, name, _ in found if k is None] == ["bad.bvh", "empty.bvh", "half.bvh"])
+check("the files that cannot be read are on it, too", [name for k, name, *_ in found if k is None] == ["bad.bvh", "empty.bvh", "half.bvh"])
 client.said.clear()
 mine.pick(number["My dance"], "game")
 with open(os.path.join(folder, "sdcard", "lightkeeper_emote.bin"), "rb") as f:

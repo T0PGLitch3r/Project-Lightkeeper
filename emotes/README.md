@@ -29,9 +29,9 @@ Put your files straight into the `emotes` folder, not into a folder inside it:
 It takes:
 
 - **`.bvh`**: one emote per file. Blender (*File > Export > Motion Capture*) and most motion capture tools can make these.
-- **`.bin`**: a pack with many emotes, with sound if the pack has any. Only packs that begin with `VEP1` work.
+- **`.bin`**: a pack with many emotes, with sound and pictures if the pack has any. Only packs that begin with `VEP1` work.
 
-New files show up after a few seconds, even while the game is running.
+New files show up after a few seconds, even while the game is running. Each emote has a picture on its tile: the one from the pack, or one drawn from its own pose.
 
 ## 3. Equip an emote
 

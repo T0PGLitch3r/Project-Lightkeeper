@@ -13,10 +13,10 @@ sys.path.insert(0, os.path.join(ROOT, "server"))
 import addmenu  # noqa: E402
 
 # What the player sees as the version of each. A mod can have a new one without a new Lightkeeper
-VERSIONS = {"menu": "v2.2", "emotes": "v2.2"}
+VERSIONS = {"menu": "v2.2", "emotes": "v2.3"}
 # What it needs of the server: one more as soon as a mod does not go with an older server any more, or a server not with an older mod (then addmenu.MODS, too)
 API = {"menu": 1, "emotes": 1}
-PARTS = {"menu": ("mods.py", "loadouts.py", "client/mods.json"), "emotes": ("emotes.py", "emotes_pack.py", "emotes_sound.py", "client/emotes.json")}
+PARTS = {"menu": ("mods.py", "loadouts.py", "client/mods.json"), "emotes": ("emotes.py", "emotes_pack.py", "emotes_sound.py", "emotes_icon.py", "client/emotes.json")}
 
 
 def key():

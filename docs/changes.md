@@ -1,5 +1,17 @@
 # What has changed
 
+## Custom emotes v2.3
+
+A new `Lightkeeper-custom-emotes.zip` only. It goes with Lightkeeper v2.2 and later.
+
+**Added**
+
+- Pictures in place of names, on the tab *Custom* and in the quick emote wheel. They come from the pack. An emote without one gets a picture of its own pose
+
+**Fixed**
+
+- *Bounce*, *Hello* and *Robot* moved their arms sideways the wrong way round. *Hello* waves beside the head now
+
 ## v2.2
 
 **Changed**

@@ -20,8 +20,10 @@ def _install():
             old["stop"]()
         except BaseException:  # noqa: BLE001
             pass
-    # dances: what there is, [[number, name, what stands under it]]; known: the same by number; dance: the last one that he chose on the page
-    mem = {"over": False, "errors": 0, "emote": None, "way": None, "dances": [], "known": {}, "dance": 0, "page": []}
+    # dances: what there is, [[number, name, what stands under it, its picture]]; known: the same by number; dance: the last one that he chose on the page
+    # icons: what came of each picture, True: the game has it, False: it cannot be read, else the time when it was asked for; wanted: who waits for one
+    mem = {"over": False, "errors": 0, "emote": None, "way": None, "dances": [], "known": {}, "dance": 0, "page": [],
+           "icons": {}, "wanted": {}}
     V = MType.Vector3
 
     def answer(**what):
@@ -461,7 +463,7 @@ def _install():
         return actor if body is not None and body.Skeleton is not None else None
 
     def dances(p, found):
-        """What there is: [[number, name, what stands under it]]. The number stands for it wherever the game has one for an emote; None: a file that
+        """What there is: [[number, name, what stands under it, its picture]]. The number stands for it wherever the game has one for an emote; None: a file that
         cannot be read."""
         mem["dances"], mem["known"] = found, {one[0]: one for one in found if one[0]}
         u = appearance()
@@ -473,6 +475,46 @@ def _install():
         mem["page"].append((owner, name, owner.__dict__.get(name)))
         setattr(owner, name, new)
 
+    ICON, PICTURE = "lightkeeper:", "icon_item_random_l"  # the second is the game's own for "any emote"
+
+    def icon_of(one):
+        """What stands for its picture wherever the game wants the name of one of its own."""
+        return ICON + one[3] if len(one) > 3 and one[3] else PICTURE
+
+    def ask(path):
+        """The game reads a picture from the disk on the side, as it does for the looks that one has saved. It says when it has it."""
+        import MUI
+        mem["icons"][path] = time.time()
+
+        def done(good=True, *more):
+            mem["icons"][path] = bool(good)  # step does the rest: this can come from anywhere
+        MUI.AddExternalImageFileWithCallback(path, path, done)
+
+    def icon(widget, path):
+        """This picture for a widget of the game, now or as soon as it is there."""
+        state = mem["icons"].get(path)
+        if state is None:
+            ask(path)
+        if state is True:
+            widget.setExternalImage(path)
+        elif state is not False:
+            mem["wanted"][id(widget)] = widget, path, None
+
+    def icons_come():
+        """In every picture, for those that wait."""
+        for key, (widget, path, then) in list(mem["wanted"].items()):
+            state = mem["icons"].get(path)
+            if state is not True and state is not False and time.time() < state + 3.0:
+                continue
+            mem["wanted"].pop(key, None)
+            try:
+                if state is True and then is None:
+                    widget.setExternalImage(path)
+                elif then is not None:
+                    then(state is True)
+            except BaseException:  # noqa: BLE001  the page is closed, and the widget gone
+                pass
+
     def game_page():
         """The game asks a few functions what a number is, and one plays it. With ours in them, its quick menu and the page where one sets that up have these
         emotes like its own."""
@@ -480,7 +522,16 @@ def _install():
         import NewGUI.GUIView.CharacterExteriorUI.CharacterExteriorEmoteUI as Setup
         import NewGUI.GUIView.CharacterExteriorUI.CharacterExteriorMainNewUI as Page
         items, tables, kind, setup = Page.ItemUtil, Page.CAReleaseUtils, Behavior.PlayerBehavior, Setup.CharacterExteriorEmoteUI
-        PICTURE = "icon_item_random_l"  # the game's own for "any emote"
+        load = builtins.LOAD_UI_TEXTURE
+
+        def LOAD_UI_TEXTURE(widget, name, *more, **others):
+            if isinstance(name, str) and name.startswith(ICON):
+                load(widget, PICTURE, *more, **others)
+                return icon(widget, name[len(ICON):])
+            if mem["wanted"]:
+                mem["wanted"].pop(id(widget), None)
+            return load(widget, name, *more, **others)
+        put(builtins, "LOAD_UI_TEXTURE", LOAD_UI_TEXTURE)
 
         def asked(owner, name, ours):
             old = getattr(owner, name)
@@ -490,9 +541,9 @@ def _install():
                 return ours(one) if one else old(number, *more, **others)
             put(owner, name, new)
         asked(items, "GetItemName", lambda one: one[1])
-        asked(items, "GetItemIcon", lambda one: PICTURE)
+        asked(items, "GetItemIcon", icon_of)
         asked(items, "GetItemQuality", lambda one: 4)
-        asked(tables, "GetItemData", lambda one: {"itemID": one[0], "name": one[1], "desc": one[2], "icon": PICTURE, "quality": 4})
+        asked(tables, "GetItemData", lambda one: {"itemID": one[0], "name": one[1], "desc": one[2], "icon": icon_of(one), "quality": 4})
         play, turn = kind.PlayAnim, setup._OnChangeEmoteType
 
         def PlayAnim(self, index, emoteID=None):
@@ -526,7 +577,7 @@ def _install():
         kind, tile, types = Page.CharacterExteriorMainNewUI, Tile.PartUIItem, Kinds.ListTypeEnum
         olds = {name: getattr(kind, name) for name in ("OnUIShow", "_OnClickEmoteTab", "_RefreshScrollData", "_RefreshScrollSelectItem", "_OnEmoteItemCallback",
                                                        "_RefreshLeftInfo", "_RefreshRightBtnState", "_OnClickBtnEnterBig", "_OnSlotEmotesChanged")}
-        paint = tile.SetData
+        paint, load = tile.SetData, builtins.LOAD_UI_TEXTURE
 
         def as_quick(self, name, *more):
             """What the page does for the tab Quick, with ours in it."""
@@ -652,10 +703,45 @@ def _install():
             return as_quick(self, "_OnSlotEmotesChanged", *more) if on_ours(self) else olds["_OnSlotEmotesChanged"](self, *more)
 
         def SetData(self, data):
-            """A tile with a name on it instead of a picture. The tiles are used again for others."""
+            """A tile with our picture, or with a name on it as long as there is none. The tiles are used again for others."""
             done = paint(self, data)
-            one, label = data.get("lightkeeper"), self.__dict__.get("lk_name")
-            if label is None and one:
+            one, view = data.get("lightkeeper"), self.__dict__.get("lk_view")
+            path = one[3] if one and len(one) > 3 else None
+            if view is None and path:
+                size = self.getContentSize()
+                view = self.__dict__["lk_view"] = ccui.ImageView.create()
+                load(view, PICTURE)
+                view.ignoreContentAdaptWithSize(False)
+                view.setContentSize(cc.Size(size.width * 0.9, size.height * 0.9))
+                view.setAnchorPoint(cc.Vec2(0.5, 0.5))
+                view.setPosition(cc.Vec2(size.width / 2, size.height / 2))
+                view.setTouchEnabled(False)
+                view.setLocalZOrder(50)
+                self.addChild(view)
+            if view is not None:
+                mem["wanted"].pop(id(view), None)
+                view.setVisible(False)
+            write(self, None)
+            if not one:
+                return done
+
+            def shown(good):
+                if good:
+                    view.setExternalImage(path)
+                    view.setVisible(True)
+                write(self, None if good else one[1])
+            state = mem["icons"].get(path) if path else False
+            if state is None:
+                ask(path)
+            if state is True or state is False:
+                shown(state)
+            else:
+                mem["wanted"][id(view)] = view, path, shown
+            return done
+
+        def write(self, name):
+            label = self.__dict__.get("lk_name")
+            if label is None and name:
                 size = self.getContentSize()
                 label = self.__dict__["lk_name"] = ccui.Text.create("", "w9arial_en", 30)
                 label.setTextHorizontalAlignment(1)
@@ -666,14 +752,13 @@ def _install():
                 label.setLocalZOrder(50)
                 self.addChild(label)
             if label is not None:
-                label.setVisible(bool(one))
-                if one:  # the size comes after the text: before it, the text would stay in one line
+                label.setVisible(bool(name))
+                if name:  # the size comes after the text: before it, the text would stay in one line
                     size = self.getContentSize()
-                    label.setStringEx(one[1])
+                    label.setStringEx(name)
                     label.ignoreContentAdaptWithSize(False)
                     label.setContentSize(cc.Size(size.width * 0.86, size.height * 0.8))
                     label.setAdaptive(True)  # a long one gets smaller letters
-            return done
         news = {"OnUIShow": OnUIShow, "_OnClickEmoteTab": _OnClickEmoteTab, "_RefreshScrollData": _RefreshScrollData, "_RefreshScrollSelectItem": _RefreshScrollSelectItem,
                 "_OnEmoteItemCallback": _OnEmoteItemCallback, "_RefreshLeftInfo": _RefreshLeftInfo, "_RefreshRightBtnState": _RefreshRightBtnState,
                 "_OnClickBtnEnterBig": _OnClickBtnEnterBig, "_OnSlotEmotesChanged": _OnSlotEmotesChanged}
@@ -700,6 +785,8 @@ def _install():
             dance(p, time.time())
         except BaseException:  # noqa: BLE001
             note("emote")
+        if mem["wanted"]:
+            icons_come()
 
     def stop():
         settle()

@@ -1,10 +1,11 @@
 """Reads packs of emotes, *.bin files that begin with VEP1, for the page Emotes (emotes.py). Such a pack is
-the player's own file. Of each emote only the movement is used; a pack may have a second one, a picture and sound, which stay unread.
+the player's own file. Of each emote only the movement is used; a pack may have a second one, a picture and sound.
 
-The file: "VEP1", version, size, count; for each emote 128 bytes: key (24), title (48), a number, 3 floats, and 5 pairs of place and size, the first of which is
-the movement. That one: "VIAN", version, frames a second, frames, bones, whether it goes on, the frame where it begins again, a kind; 9 floats; 32 bytes for each
-bone; then for each frame the place of the hip and for each bone a quaternion (x, y, z, w), all as seen from the person: x right, y ahead, z up. The x axis of a
-bone points along it and its y axis to the front, and that of the hip down."""
+The file: "VEP1", version, size, count; for each emote 128 bytes: key (24), title (48), a number, 3 floats, and 5 pairs of place and size. The first is the
+movement, and the third the picture: how much of each pixel is there, one byte for each, as wide as high. The movement: "VIAN", version, frames a second,
+frames, bones, whether it goes on, the frame where it begins again, a kind; 9 floats; 32 bytes for each bone; then for each frame the place of the hip and for
+each bone a quaternion (x, y, z, w), all as seen from the person: x right, y ahead, z up. The x axis of a bone points along it and its y axis to the front, and
+that of the hip down."""
 import os
 import struct
 
@@ -37,8 +38,23 @@ def content(path):
             fps, frames = struct.unpack_from("<fI", head, 8)
             if fps > 0:
                 entry = table[128 * n:128 * n + 128]
-                found.append(emotes.Later(title, frames / fps, lambda title=title, place=place, much=much, entry=entry: whole_one(path, title, place, much, entry)))
+                one = emotes.Later(title, frames / fps, lambda title=title, place=place, much=much, entry=entry: whole_one(path, title, place, much, entry))
+                one.picture = picture(path, size, *struct.unpack_from("<2I", entry, 104))
+                found.append(one)
     return sorted(found, key=lambda one: one.name.lower())
+
+
+def picture(path, size, place, much):
+    """How to get it, or None."""
+    wide = round(much ** 0.5)
+    if not 16 <= wide <= 1024 or wide * wide != much or place + much > size:
+        return None
+
+    def read():
+        with open(path, "rb") as f:
+            f.seek(place)
+            return wide, f.read(much)
+    return read
 
 
 def whole_one(path, title, place, much, entry):
