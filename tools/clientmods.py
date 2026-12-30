@@ -55,3 +55,7 @@ if __name__ == "__main__":
         made = {"mod": compiled(f.read(), "lightkeeper_mods.py"), "call": compiled('LKM("@")', "lightkeeper_mods"), "probe": compiled(PROBE, "lightkeeper_mods")}
     with open(os.path.join(HERE, "mods.json"), "w", encoding="utf-8") as f:
         json.dump(made, f, separators=(",", ":"))
+    with open(os.path.join(HERE, "emotes.py"), encoding="utf-8") as f:
+        made = {"mod": compiled(f.read(), "lightkeeper_emotes.py"), "call": compiled('LKE("@")', "lightkeeper_emotes")}
+    with open(os.path.join(HERE, "emotes.json"), "w", encoding="utf-8") as f:
+        json.dump(made, f, separators=(",", ":"))

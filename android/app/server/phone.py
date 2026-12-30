@@ -6,21 +6,25 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = os.path.join(HERE, "server"), HERE
+# The mod menu and the custom emotes, if the player has added them (Mod.java). Without them: the stand-ins of server/bare
+MODS = [os.path.join(HERE, folder) for folder, first in (("menu", "mods.py"), ("emotemod", "emotes.py")) if os.path.exists(os.path.join(HERE, folder, first))]
+sys.path[:0] = [*MODS, os.path.join(HERE, "server"), HERE]
 GAME = "/sdcard/Lightkeeper/files"  # where the app keeps the game's files
 NOTHING = os.path.join("runtime", "nothing")
 
 
 def main():
-    import drserver
-    import emotes
+    import emotes  # these two before drserver, which puts its own folder first: that has only the stand-ins
     import mods
+
+    import drserver
     import pages
     import store
     drserver.DUMP_PATCH_DIR = os.path.join(GAME, "LocalData", "Patch")
     # the PC version keeps /sdcard in runtime
     mods.FRESH_NAMES, mods.LOADED = "/sdcard/lightkeeper_names.json", "/sdcard/lightkeeper_world.json"
     store.WARES = "/sdcard/lightkeeper_store.json"
+    print("mods:", *([os.path.basename(one) for one in MODS] or ["none"]), flush=True)
     mods.TOUCH = True
     emotes.Emotes.folder = "/sdcard/Lightkeeper/emotes"
     mods.START["whole"] = mods.STATE["whole"] = 0  # a whole map may take more memory than a phone has

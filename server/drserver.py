@@ -20,6 +20,9 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves the script folder out
+import addmenu  # noqa: E402
+
+addmenu.attach()  # before anything imports mods
 import gate  # noqa: E402
 import keys  # noqa: E402
 import mods  # noqa: E402

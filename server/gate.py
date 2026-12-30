@@ -322,7 +322,7 @@ def now_ms():
 
 
 # What is done ten times a second, in this order, and whether it wants to know the time (GateSession.work)
-JOBS = (("enemies", False), ("quests", False), ("haven", False), ("strikes", True), ("shields", True), ("mutated", True), ("prey", True), ("legacy", True), ("bulwark", True), ("leviathan", True), ("trove", True), ("training", True), ("nine", True), ("season", True), ("race", True), ("combat", True), ("mods", False), ("store", True), ("abilities", True), ("bounties", True), ("fishing", True), ("duels", True), ("sparrow", True), ("others", True))
+JOBS = (("enemies", False), ("quests", False), ("haven", False), ("strikes", True), ("shields", True), ("mutated", True), ("prey", True), ("legacy", True), ("bulwark", True), ("leviathan", True), ("trove", True), ("training", True), ("nine", True), ("season", True), ("race", True), ("combat", True), ("mods", False), ("emotes", False), ("store", True), ("abilities", True), ("bounties", True), ("fishing", True), ("duels", True), ("sparrow", True), ("others", True))
 HOSTS = {"enemies", "shields"}  # for all who are in it with him (crew.py): only the host does them
 
 OFFLINE = "192.0.2.1"  # the address of "Offline" in the list of servers (drserver.py). It is one for documentation, which nobody has

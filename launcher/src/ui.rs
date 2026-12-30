@@ -4,7 +4,8 @@
 use crate::backdrop::{opening, Backdrop, OPENING};
 use crate::canvas::{alpha, rect, Canvas, Colour, Font, Image, Rect};
 use crate::game::{Game, Problem, Task};
-use crate::mods::{self, Model, Mods};
+use crate::menu::{Menu, Which};
+use crate::mods::{self, Added, Model, Mods};
 use crate::prepare::{Kind, Preparer, Progress, Work};
 use crate::saves::{valid_name, Backup, Save, Saves, State};
 use crate::settings::{has_quality, Settings, FSR3_LIMIT, LANGUAGES, QUALITIES, UPSCALERS};
@@ -103,6 +104,8 @@ pub struct Checks {
     pub bodies: bool,
     /// Of the monitor, in Hz; 0 if not known
     pub refresh: u32,
+    /// The mod menu and the emotes, which the player adds
+    pub menu: Menu,
     /// Makes the files that the server needs from the game; None without Python
     pub preparer: Option<Preparer>,
 }
@@ -118,6 +121,7 @@ pub enum Page {
 
 enum Dialog {
     RemoveMod,
+    RemoveOwn(Which),
     Delete(String),
     Restore(usize),
     Note(String),
@@ -147,6 +151,8 @@ pub struct Ui<'a> {
     task: Option<Task>,
     mods: Mods,
     model: Model,
+    /// The versions of the mod menu and of the emotes, if they are added
+    added: [Option<String>; 2],
     /// A mod is being added
     mod_task: Option<mods::Task>,
     /// The server has what it reads from the game
@@ -195,6 +201,7 @@ impl<'a> Ui<'a> {
         system_spanish: bool,
         in_use: &'a dyn Fn() -> bool,
     ) -> Ui<'a> {
+        let added = checks.menu.versions();
         let mut ui = Ui {
             settings,
             page: Page::Play,
@@ -206,6 +213,7 @@ impl<'a> Ui<'a> {
             task: None,
             mods: game.mods(),
             model: game.mods().model(),
+            added,
             mod_task: None,
             prepared: true,
             work: None,
@@ -393,17 +401,30 @@ impl<'a> Ui<'a> {
                 let result = self.game.add_data(&path);
                 self.added(result);
             }
-            Part::Mod => self.mod_task = Some(self.mods.start(path)),
+            Part::Mod => self.mod_task = Some(self.mods.start(&self.checks.menu, path)),
         }
     }
 
-    fn mod_added(&mut self, result: Result<(), mods::Problem>) {
+    fn mod_added(&mut self, result: Result<Added, mods::Problem>) {
         self.model = self.mods.model();
+        self.added = self.checks.menu.versions();
         let text = match result {
-            Ok(()) => {
-                self.settings.osiris = true;
+            Ok(added) => {
+                self.settings.osiris |= added == Added::Osiris;
                 return;
             }
+            Err(mods::Problem::OtherVersion) => self
+                .tr(
+                    "This mod is for another version of Lightkeeper. Take the one that came with this one.",
+                    "Este mod es para otra versión de Lightkeeper. Usa el que venía con esta.",
+                )
+                .into(),
+            Err(mods::Problem::NotThisMenu) => self
+                .tr(
+                    "This is not a mod of this Lightkeeper, or it is damaged. Nothing was changed. Download it again.",
+                    "Este no es un mod de este Lightkeeper, o está dañado. No se ha cambiado nada. Descárgalo de nuevo.",
+                )
+                .into(),
             Err(mods::Problem::NotAMod) => {
                 self.tr("That file is not a mod for Lightkeeper.", "Ese archivo no es un mod para Lightkeeper.").into()
             }
@@ -681,7 +702,7 @@ impl<'a> Ui<'a> {
             c.image(mark, 28.0 - MARK_SMALL / 2.0, 22.0 - MARK_SMALL / 2.0);
         }
         c.text(Font::Strong, 17.0, 46.0, 10.0, TEXT, "Lightkeeper");
-        c.text(Font::Body, 14.0, 146.0, 12.5, MUTED, "v2");
+        c.text(Font::Body, 14.0, 146.0, 12.5, MUTED, "v2.1");
         for (id, x) in [("close", WIDTH - 44.0), ("minimise", WIDTH - 88.0)] {
             let r = rect(x, 0.0, 44.0, TITLE_BAR);
             // These work also while something covers the window
@@ -1384,12 +1405,41 @@ impl<'a> Ui<'a> {
         } else {
             self.tr("A .zip made for Lightkeeper. Nothing is downloaded.", "Un .zip hecho para Lightkeeper. No se descarga nada.")
         };
-        let top = self.row(c, &mut y, true, false, self.tr("Import a mod", "Importar un mod"), detail, 180.0);
-        let pressed = self.corner_button(c, "import", right, top, self.tr("IMPORT", "IMPORTAR"), !busy).0;
+        let top = self.row(c, &mut y, true, false, self.tr("Add a mod", "Añadir un mod"), detail, 180.0);
+        let pressed = self.corner_button(c, "import", right, top, self.tr("ADD MOD", "AÑADIR MOD"), !busy).0;
         if pressed && self.closed_game() {
             actions.choose = Some(Part::Mod);
         }
         y += 10.0;
+        if self.checks.menu.is_apart() {
+            self.section(c, &mut y, self.tr("IN THE GAME", "EN EL JUEGO"));
+            for (which, version) in Which::ALL.into_iter().zip(self.added.clone()) {
+                let (id, title, yes, no) = match which {
+                    Which::Menu => (
+                        "remove menu",
+                        self.tr("Mod menu", "Menú de mods"),
+                        self.tr("Added. F1 opens it in the game.", "Añadido. F1 lo abre dentro del juego."),
+                        self.tr("Not added. Press Add mod and choose Lightkeeper-mod-menu.zip.", "Sin añadir. Pulsa Añadir mod y elige Lightkeeper-mod-menu.zip."),
+                    ),
+                    Which::Emotes => (
+                        "remove emotes",
+                        self.tr("Custom emotes", "Emotes propios"),
+                        self.tr("Added. In the game: Appearance, emotes, Custom.", "Añadido. En el juego: Apariencia, emotes, Custom."),
+                        self.tr(
+                            "Not added. Press Add mod and choose Lightkeeper-custom-emotes.zip.",
+                            "Sin añadir. Pulsa Añadir mod y elige Lightkeeper-custom-emotes.zip.",
+                        ),
+                    ),
+                };
+                let detail = version.as_ref().map_or(no.to_string(), |version| format!("{yes}  ·  {version}"));
+                let top = self.row(c, &mut y, true, version.is_some(), title, &detail, 180.0);
+                let label = self.tr("REMOVE", "QUITAR");
+                if version.is_some() && self.corner_button(c, id, right, top, label, !busy).0 && self.closed_game() {
+                    self.dialog = Some(Dialog::RemoveOwn(which));
+                }
+            }
+            y += 10.0;
+        }
         self.section(c, &mut y, self.tr("CHARACTERS", "PERSONAJES"));
         if self.model == Model::None {
             let text = self.tr("None yet. What you import appears here.", "Ninguno todavía. Lo que importes aparece aquí.");
@@ -1543,6 +1593,25 @@ impl<'a> Ui<'a> {
                 .to_string(),
                 self.tr("REMOVE", "QUITAR"),
             ),
+            Dialog::RemoveOwn(which) => (
+                match which {
+                    Which::Menu => self.tr("Remove the mod menu?", "¿Quitar el menú de mods?"),
+                    Which::Emotes => self.tr("Remove the custom emotes?", "¿Quitar los emotes propios?"),
+                },
+                String::new(),
+                match which {
+                    Which::Menu => self.tr(
+                        "Your save, spots and settings stay. To have it again you need its .zip.",
+                        "Tu partida, tus lugares y tus ajustes se conservan. Para volver a tenerlo necesitas su .zip.",
+                    ),
+                    Which::Emotes => self.tr(
+                        "Your own files in the folder emotes stay. To have it again you need its .zip.",
+                        "Tus archivos de la carpeta emotes se conservan. Para volver a tenerlo necesitas su .zip.",
+                    ),
+                }
+                .to_string(),
+                self.tr("REMOVE", "QUITAR"),
+            ),
             Dialog::Note(text) => (self.tr("Note", "Aviso"), String::new(), text.clone(), ""),
         };
         let lines = wrap(c, &text, 480.0);
@@ -1584,6 +1653,13 @@ impl<'a> Ui<'a> {
                     self.model = self.mods.model();
                     self.settings.osiris &= self.model != Model::None;
                     self.report(result)
+                }
+                Dialog::RemoveOwn(which) => {
+                    if let Err(e) = self.checks.menu.remove(which) {
+                        self.mod_added(Err(e));
+                    }
+                    self.added = self.checks.menu.versions();
+                    true
                 }
                 Dialog::Note(_) => true,
             };
@@ -1681,6 +1757,7 @@ mod tests {
                 no_vsync: true,
                 bodies: true,
                 refresh: 120,
+                menu: Menu::new(&PathBuf::new(), None),
                 preparer: None,
             };
             let mut ui = Ui::new(Settings::default(), saves, game, checks, (1920, 1080), true, in_use);
@@ -1830,6 +1907,42 @@ mod tests {
         p.click("yes");
         assert!(p.ui.model == Model::None && !dir.join("osiris/body.osm").exists());
         assert!(!p.ui.settings.osiris && !p.can("osiris"));
+    }
+
+    #[test]
+    fn the_menu_has_a_row_of_its_own() {
+        let (_, saves) = folder("menu");
+        let mut p = Player::new(&saves, &|| false);
+        p.click("page Mods");
+        assert!(!p.can("remove menu"));
+        let root = crate::mods::tests::runtime("menu");
+        fs::create_dir_all(root.join("server")).unwrap();
+        fs::create_dir_all(root.join("menu")).unwrap();
+        fs::write(root.join("server/menu.json"), "{\"for\": 24}").unwrap();
+        p.ui.checks.menu = Menu::new(&root, None);
+        p.picture("menu-none.bmp");
+        assert!(!p.can("remove menu"));
+        fs::write(root.join("menu/mod.json"), "{\"version\": \"v2\", \"for\": 24}").unwrap();
+        fs::write(root.join("Lightkeeper-mod-menu.zip"), "").unwrap();
+        let before = p.ui.settings.osiris;
+        p.ui.mod_added(Ok(Added::Own));
+        assert!(p.ui.added == [Some("v2".to_string()), None] && p.ui.settings.osiris == before);
+        p.picture("menu-added.bmp");
+        p.click("remove menu");
+        p.picture("menu-remove.bmp");
+        assert!(matches!(p.ui.dialog, Some(Dialog::RemoveOwn(Which::Menu))));
+        p.click("no");
+        fs::create_dir_all(root.join("emotemod")).unwrap();
+        fs::write(root.join("emotemod/mod.json"), "{\"version\": \"v2\", \"for\": 24}").unwrap();
+        fs::write(root.join("Lightkeeper-custom-emotes.zip"), "").unwrap();
+        p.ui.mod_added(Ok(Added::Own));
+        p.picture("menu-both.bmp");
+        p.click("remove emotes");
+        assert!(matches!(p.ui.dialog, Some(Dialog::RemoveOwn(Which::Emotes))));
+        p.picture("menu-remove-emotes.bmp");
+        p.click("no");
+        p.ui.mod_added(Err(crate::mods::Problem::OtherVersion));
+        assert!(matches!(p.ui.dialog, Some(Dialog::Note(_))));
     }
 
     #[test]
@@ -2163,6 +2276,7 @@ mod tests {
             no_vsync: false,
             bodies: false,
             refresh: 0,
+            menu: Menu::new(&PathBuf::new(), None),
             preparer: None,
         };
         p.picture("missing.bmp");

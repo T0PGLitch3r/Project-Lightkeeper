@@ -4,6 +4,16 @@ For playing alone, against the server on your own computer or phone.
 
 **Windows:** F1 or Insert opens and closes it. Use the mouse, or Tab, the arrows and Enter. **Controller** (Windows and PS5): see below. **Android:** the button with the gold star.
 
+The download comes without it. It is a file of its own, **`Lightkeeper-mod-menu.zip`**, the same one for all three. Leave it zipped.
+
+| Version | How to add it |
+|---|---|
+| Windows | Launcher, *Mods*, **Add mod**. *Remove* takes it away |
+| Android | App, *Mods*, **Add mod**. *Remove the mod menu* takes it away |
+| PS5 | Copy it into the `Lightkeeper` folder on the console, next to `server`. Delete it there to be without the menu |
+
+It goes with one version of Lightkeeper only: after an update, add the new one. How that works is in `server/addmenu.py`. In a copy of the source the menu is always there.
+
 | Page | What is there |
 |---|---|
 | Move | Fly, noclip, sword skating, your Sparrow in social spaces ([`sparrow.md`](sparrow.md)), no *Turn Back* areas, the whole map always loaded, your position |
@@ -56,10 +66,6 @@ first tap (the second one takes it). They are the game's own icons, loaded by th
 `Loadouts.look` finds the names of the icons, and `show` in `client/mods.py` draws them. Nothing of the game comes with Lightkeeper.
 
 The changes go the way of the game's own inventory, so the game shows them everywhere. The names come from the client, which writes them down once.
-
-### Emotes
-
-The page *Emotes* plays movements of your own on your character: [`emotes.md`](emotes.md).
 
 ### Maps that are not there
 

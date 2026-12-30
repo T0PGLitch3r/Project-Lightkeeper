@@ -15,7 +15,8 @@ SAVED, DRAWN = os.path.join("runtime", "graphics.json"), "/sdcard/lightkeeper_gr
 with open(os.path.join(HERE, "settings.json"), encoding="utf-8") as _file:
     PAGES = json.load(_file)
 ROWS = {row["id"]: row for row in PAGES["graphics"] if row["kind"] in ("choice", "toggle", "slider")}
-KEPT = tuple(row["id"] for row in PAGES["mods"] if "start" in row)  # the mods that are still on after a restart; on the PC they are fewer
+BARE = getattr(mods, "BARE", False)  # there is no mod menu (bare/mods.py): only the graphics are left
+KEPT = () if BARE else tuple(row["id"] for row in PAGES["mods"] if "start" in row)  # the mods that are still on after a restart; on the PC they are fewer
 SPECIAL = "level", "scale", "fps"  # not options of the engine: graphics.py has a way of its own for each
 STATE = {}
 
@@ -128,6 +129,8 @@ class Mods(mods.Mods):
         save()
 
     def menu(self):
+        if BARE:
+            return super().menu() + "\n".join(self.page()) + "\n"
         text = super().menu().replace("button|reset|", f"toggle|star|Gold star on the screen|{mods.STATE['star']}|Off: only the app brings it back, on its page Mods\nbutton|reset|")
         before, here, after = text.partition("page|Cheats\n")
         return before + "".join(line + "\n" for line in self.page()) + here + after if here else before
@@ -164,7 +167,7 @@ def client():
 
 def attach():
     """The server uses all this from now on."""
-    mods.START["star"] = 1
+    mods.START["star"] = int(not BARE)
     mods.KEPT = KEPT
     found = mods.kept()
     if "star" not in found:  # from the PC, where the whole map is on from the start

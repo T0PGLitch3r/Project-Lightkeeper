@@ -148,6 +148,7 @@ final class Files {
         try (ZipInputStream z = new ZipInputStream(context.getAssets().open("server.zip"))) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) if (!e.isDirectory()) copy(z, new File(srv, e.getName()), -1, "Unpacking the server", done, 0, p);
         }
+        for (String[] one : Mod.ALL) new Mod(this, one).old();
         new File(srv, "runtime").mkdirs();
         try (FileWriter w = new FileWriter(mark)) { w.write(now); }
     }
@@ -192,6 +193,7 @@ final class Files {
     private static void add(ZipOutputStream z, String name, byte[] b) throws IOException { z.putNextEntry(new ZipEntry(name)); z.write(b); z.closeEntry(); }
     private String phone() {
         StringBuilder s = new StringBuilder();
+        for (String[] one : Mod.ALL) s.append("mod ").append(one[0]).append(": ").append(new Mod(this, one).there()).append('\n');
         s.append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (").append(android.os.Build.VERSION.SDK_INT)
          .append("), ").append(android.os.Build.DISPLAY).append(", ").append(Arrays.toString(android.os.Build.SUPPORTED_ABIS)).append("\nfree: ").append(mb(new StatFs(home.getPath()).getAvailableBytes())).append('\n');
         for (File d : new File[] { base, new File(game, "LocalData/Patch"), new File(home, "lib"), new File(state, "assets"), new File(srv, "runtime") }) {

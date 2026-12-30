@@ -12,14 +12,20 @@ import org.json.*;
  * something in the menu there. So there is nothing to save, and nothing here needs the game's files to be ready.
  */
 final class Pages implements MenuView.Player {
-    static final String MODS = "mods", GRAPHICS = "graphics";
+    static final String MODS = "mods", GRAPHICS = "graphics", ADD = "mod_add", REMOVE = "mod_remove_";
+    /** Adds a mod, or takes away the one whose id is behind REMOVE. */
+    interface Adder { void mod(String what); }
     final MenuView view;
     private final String name;
     private final File file;
     private final JSONArray rows;
+    private final Files files;
+    private final Adder adder;
     private JSONObject now = new JSONObject();
 
-    Pages(Context c, Files files, String page) {
+    Pages(Context c, Files files, String page, Adder a) {
+        this.files = files;
+        adder = a;
         name = page;
         file = file(files, page);
         rows = rows(c, page);
@@ -42,7 +48,27 @@ final class Pages implements MenuView.Player {
         try { now = new JSONObject(Files.read(file, 1 << 20)); } catch (JSONException e) { now = new JSONObject(); }  // nothing chosen yet
         if (name.equals(MODS) && !now.has("star")) now.remove("whole");  // the file came from the PC, where the whole map is on from the start
         StringBuilder s = new StringBuilder("page|").append(name).append('\n');
-        for (int i = 0; i < rows.length(); i++) {
+        boolean menu = true;
+        if (name.equals(MODS)) {
+            StringBuilder there = new StringBuilder(), missing = new StringBuilder();
+            menu = false;
+            for (String[] one : Mod.ALL) {
+                JSONObject it = new Mod(files, one).there();
+                boolean emotes = one[0].equals("emotes");
+                if (it != null) {
+                    menu |= !emotes;
+                    there.append("info|mod_").append(one[0]).append('|').append(it.optString("name")).append('|').append(it.optString("version"))
+                        .append(emotes ? "\nnote|In the game: Appearance, the emotes, Custom. Your own .bvh and .bin files go into the folder Lightkeeper/emotes.\n" : "\n")
+                        .append("button|" + REMOVE).append(one[0]).append(emotes ? "|Remove the custom emotes|\n" : "|Remove the mod menu|\n");
+                } else missing.append(emotes ? "note|Custom emotes: Lightkeeper-custom-emotes.zip. New emotes for the quick emote wheel, and your own ones.\n"
+                    : "note|Mod menu: Lightkeeper-mod-menu.zip. The gold star in the game, with the cheats and all else.\n");
+            }
+            if (there.length() > 0) s.append("head|Added\n").append(there);
+            if (missing.length() > 0) s.append(there.length() > 0 ? "head|You can add\n" : "head|No mods yet\n").append(missing)
+                .append("note|Download the file to this phone, press Add mod and choose it. Leave it zipped.\n");
+            s.append("button|" + ADD + "|Add mod|\n");
+        }
+        for (int i = 0; i < rows.length() && menu; i++) {
             JSONObject r = rows.optJSONObject(i);
             String kind = r.optString("kind"), id = r.optString("id"), label = r.optString("label"), hint = r.optString("hint");
             s.append(kind).append('|');
@@ -63,6 +89,7 @@ final class Pages implements MenuView.Player {
 
     // ---- the player ----
     @Override public void tell(String id, String v) {
+        if (id.equals(ADD) || id.startsWith(REMOVE)) { adder.mod(id); return; }
         try {
             boolean all = v.equals("press");  // the only button of each page: everything as it was
             for (int i = 0; i < rows.length(); i++) {

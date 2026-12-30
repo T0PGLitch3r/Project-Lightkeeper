@@ -14,6 +14,7 @@ import os
 import time
 import urllib.parse
 
+import addmenu
 import clientcode
 import hotfix
 
@@ -24,13 +25,13 @@ NAMES, FRESH_NAMES = os.path.join(RUNTIME, "mod_names.json"), os.path.join(RUNTI
 TURN_BACK = "ClientOfflineLogic_landmineByVolumeMap"  # the areas out of bounds of a place (gate.PLACE_MAPS)
 HAVEN = 100101
 SWITCHES = "fly", "noclip", "fovon", "skate", "god", "ammo", "noturn"
-START = {**dict.fromkeys(SWITCHES, 0), "flyspeed": 18.0, "speed": 1.0, "fov": 95.0, "size": 1.0, "skatespeed": 24.0, "hud": 1, "whole": 1, "free": 1, "ride": 1, "music": 60,
+START = {**dict.fromkeys(SWITCHES, 0), "flyspeed": 18.0, "speed": 1.0, "fov": 95.0, "size": 1.0, "skatespeed": 24.0, "hud": 1, "whole": 1, "free": 1, "ride": 1,
          "forget": 0, "lift": 0, "fast": 0}  # the last two: buttons that a phone has for flying, up (1), down (-1) and faster
 CLIENTS = "fly", "noclip", "flyspeed", "speed", "fovon", "fov", "size", "skate", "skatespeed", "noturn", "whole", "lift", "fast", "free"  # up to the client
 PAD = False  # a console (embedded_entry.py): no keys either, but a controller
 TOUCH = False  # a phone (phone.py of the Android version): no keys to speak of
 ROOM = {}  # and there: kB of memory that stay free while the map loads (spare), and below which parts of it go again (least)
-KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free", "ride", "music"  # and these stay after a restart
+KEPT = "flyspeed", "fov", "skatespeed", "hud", "whole", "free", "ride"  # and these stay after a restart
 LOADED = os.path.join(RUNTIME, "sdcard", "lightkeeper_world.json")  # what the client tells about the map (client/mods.py, report)
 OURS = "lightkeeper"  # how the half in the client marks its own messages (battlepass.cs_Recharge__CheckRechargeValid)
 WAITS, TRIES = 12.0, 8  # seconds until it is sent again if it does not answer, and how often
@@ -305,11 +306,6 @@ class Mods:
             if not self.alive:
                 self.session.log("mods: they run inside the game")
             self.alive = True
-        if "moves" in said:
-            self.session.emotes.moves(said["moves"])
-        if said.get("emote"):
-            self.session.emotes.now = said["emote"]
-            self.session.log(f"emotes: {said['emote']} {said.get('detail', '')}")
         if said.get("error"):
             self.wrong = said["error"].strip().splitlines()[-1]
             self.session.log(f"mods: inside the game: {said['error']}")
@@ -475,8 +471,6 @@ class Mods:
         what, _, rest = name.partition("_")
         if what == "lo":
             return self.session.loadouts.change(rest, value)
-        if what == "em":
-            return self.session.emotes.change(rest)
         if name == "look":  # the line that he is on in the menu
             self.session.loadouts.look(value)
         elif name == "reset":
@@ -611,6 +605,8 @@ class Mods:
             add("note", "runtime\\opmap.json is missing: run tools\\opmap.py. Without it only God mode, ammo and travelling work.")
         for line in self.troubles():
             add("note", line)
+        if addmenu.WHY:  # there is another mod next to this one, which cannot be used
+            add("note", addmenu.WHY)
         add("head", "Flying")
         switch("fly", "Fly", "Left stick. D-pad up and down, hold L3 for faster" if PAD else keys("F2. WASD, Space up, Ctrl down, Shift faster. Controller: D-pad and L3",
                                                                                                       "Steer with the stick. Up, down and faster are on the right"))
@@ -663,7 +659,6 @@ class Mods:
             add("go", f"sword_{item}", title, "")
         add("page", "Loadout")
         s.loadouts.rows(add)
-        s.emotes.rows(add)
         add("page", "Teleport")
         first()
         add("button", "save", "Save this spot", keys("F5"))

@@ -17,6 +17,7 @@ public final class Start extends Activity {
     private static final int CARD = 0xFF141E30, TEXT = 0xFFE8EEF7, SOFT = 0xFF9FB0C8, GOLD = 0xFFE9C46A;
     private TextView title, text;
     private ProgressBar bar;
+    private static final int MOD = 3;
     private Button main, log;
     private Files files;
     private View[] pages;
@@ -57,8 +58,15 @@ public final class Start extends Activity {
         s.setFillViewport(true);
         s.setBackgroundColor(BACK);
         s.addView(l);
-        mods = new Pages(this, files, Pages.MODS);
-        graphics = new Pages(this, files, Pages.GRAPHICS);
+        mods = new Pages(this, files, Pages.MODS, new Pages.Adder() { @Override public void mod(String what) {
+            if (what.equals(Pages.ADD)) { ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), MOD); return; }
+            final String id = what.substring(Pages.REMOVE.length());
+            boolean menu = id.equals("menu");
+            new android.app.AlertDialog.Builder(Start.this).setTitle(menu ? "Remove the mod menu?" : "Remove the custom emotes?")
+                .setMessage((menu ? "Your save, spots and settings stay." : "Your own files in the folder emotes stay.") + " You can add it again at any time.")
+                .setNegativeButton("Cancel", null).setPositiveButton("Remove", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { change(null, id); } }).show();
+        } });
+        graphics = new Pages(this, files, Pages.GRAPHICS, null);
         pages = new View[] { s, mods.view, graphics.view };
         FrameLayout f = new FrameLayout(this);
         int most = getResources().getDisplayMetrics().widthPixels > dp(600) ? dp(560) : ViewGroup.LayoutParams.MATCH_PARENT;  // a wide screen: not from edge to edge
@@ -189,6 +197,47 @@ public final class Start extends Activity {
             runOnUiThread(new Runnable() { @Override public void run() {
                 if (p == null) { startActivity(new Intent(Start.this, Game.class)); busy = false; }
                 else { unbind(); done(p, "", ""); }
+            } });
+        } }.start();
+    }
+
+    // ---- the mods that are files of their own ----
+    private void tell(String what) { new android.app.AlertDialog.Builder(this).setMessage(what).setPositiveButton("OK", null).show(); }
+    private void ask(Intent i, int what) {
+        try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), what); }
+        catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with."); }
+    }
+    @Override protected void onActivityResult(int what, int result, Intent data) {
+        if (what == MOD && result == RESULT_OK && data != null && data.getData() != null) change(data.getData(), null);
+    }
+    /** Adds the one at this place; null: takes away the one with this id. */
+    private void change(final Uri from, final String id) {
+        if (busy) { tell("Lightkeeper is still getting ready. Try again in a moment."); return; }
+        busy = true;
+        unbind();  // a server that runs goes on with what it has
+        final boolean was = ready;
+        show(from == null ? "Removing the mod" : "Adding the mod", "One moment", null, -1);
+        new Thread() { @Override public void run() {
+            String said;
+            for (int i = 0; i < 40 && answers(); i++) SystemClock.sleep(250);
+            if (answers()) said = "The game is still running. Close it, then try again. Nothing was changed.";
+            else try {
+                if (from == null) { Mod.of(files, id).remove(); said = (id.equals("menu") ? "The mod menu is gone. " : "The custom emotes are gone. ") + "The game runs without it from the next start."; }
+                else try (InputStream in = getContentResolver().openInputStream(from)) {
+                    if (in == null) throw new IOException("no file");
+                    org.json.JSONObject it = Mod.add(files, in);
+                    said = it.optString("name", "The mod") + " added. " + (it.optString("lightkeeper").equals("menu") ? "Press Play: the gold star in the game opens it."
+                        : "Press Play. In the game, open Appearance, the emotes, and there Custom.");
+                }
+            } catch (Mod.Wrong e) { said = e.getMessage() + "\n\nNothing was changed."; }
+            catch (IOException | RuntimeException e) { said = "The file could not be read: " + e.getMessage(); }
+            final String s = said;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                busy = false;
+                if (was) done(null, "Ready to play", "Press Play to go on."); else prepare();
+                mods.show();
+                tell(s);
             } });
         } }.start();
     }

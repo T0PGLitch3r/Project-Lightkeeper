@@ -112,6 +112,10 @@ class World:
         tidy = module("Public.Utils.CommonUtil", TryGC=lambda **how: None)
         helper = module("Public.MHelper", LeaveWorld=self.leaving.append)
         module("Public", MHelper=helper, Utils=module("Public.Utils", CommonUtil=tidy))
+        for name in ("cc", "ccui", "NewGUI", "NewGUI.GUIView", "NewGUI.GUIView.CharacterExteriorUI"):  # the tab with the emotes is another test
+            sys.modules[name] = MagicMock()
+        for name in ("CharacterExteriorMainNewUI", "ExteriorUitls", "PartUIItem"):
+            sys.modules["NewGUI.GUIView.CharacterExteriorUI." + name] = MagicMock()
         builtins.__dict__.pop("LKM_STATE", None)
         time.time, builtins.open = (lambda: self.now), self.open
         with real_open(SOURCE, encoding="utf-8") as f:

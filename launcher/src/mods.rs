@@ -1,8 +1,9 @@
 //! Mods that the player adds from a zip file. A mod is data only: what uses it is in the loader and in the server, so a zip can
-//! never bring a program. There is one so far, Osiris (docs/osiris.md): his body, his idle and his pictures, in runtime\osiris. Nothing is
+//! never bring a program. The mod menu and the custom emotes are the exception, and only those of this very version (menu.rs). There is one so far, Osiris (docs/osiris.md): his body, his idle and his pictures, in runtime\osiris. Nothing is
 //! downloaded, and the project has no models: the zip is made from the player's own files (tools/osiris_mod.py).
 use crate::game::{names_in_zip, set_aside};
 use crate::json::Json;
+use crate::menu::Menu;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::os::windows::process::CommandExt;
@@ -54,6 +55,9 @@ pub enum Problem {
     NotAMod,
     /// For another program, or for a later version of this one
     Unknown,
+    /// A mod menu, or the emotes, that belong to another version of this program, or that somebody has changed
+    OtherVersion,
+    NotThisMenu,
     /// The loader would not take the model
     Damaged,
     Failed(io::Error),
@@ -78,7 +82,15 @@ pub struct Mods {
     runtime: PathBuf,
 }
 
-pub type Task = JoinHandle<Result<(), Problem>>;
+/// What was added
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Added {
+    Osiris,
+    /// One of menu.rs
+    Own,
+}
+
+pub type Task = JoinHandle<Result<Added, Problem>>;
 
 impl Mods {
     pub fn new(runtime: &Path) -> Mods {
@@ -102,9 +114,14 @@ impl Mods {
         self.runtime.join("opmap.json").is_file()
     }
 
-    pub fn start(&self, zip: PathBuf) -> Task {
-        let mods = self.clone();
-        spawn(move || mods.add(&zip))
+    pub fn start(&self, menu: &Menu, zip: PathBuf) -> Task {
+        let (mods, menu) = (self.clone(), menu.clone());
+        spawn(move || {
+            if Menu::is_one(&zip) {
+                return menu.add(&zip).map(|()| Added::Own);
+            }
+            mods.add(&zip).map(|()| Added::Osiris)
+        })
     }
 
     /// The new files are checked in a folder of their own before any of the old ones goes
@@ -363,7 +380,7 @@ pub mod tests {
         let dir = runtime("add");
         let mods = Mods::new(&dir);
         assert_eq!(mods.model(), Model::None);
-        mods.start(osiris(&dir)).join().unwrap().unwrap();
+        mods.start(&Menu::new(Path::new(""), None), osiris(&dir)).join().unwrap().unwrap();
         assert_eq!(mods.model(), Model::FromZip);
         assert!(
             fs::read(dir.join("osiris/body.osm")).unwrap() == body()

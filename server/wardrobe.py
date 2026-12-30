@@ -163,7 +163,9 @@ class Wardrobe:
         """An emote in one of the places of a character; 0 empties it. He can take any of its kind: we do not know which ones are there from
         the beginning (DEFAULT_ROLE_EMOTES)."""
         name, cls = EMOTES[kind]
-        if role not in self.dresses or place not in PLACES or item and rewards.items().get(item, [None])[0] != cls:
+        if kind == "Emote" and role in self.dresses and place in PLACES and self.session.emotes.equip(role, place, item):  # one of his own (emotes.py)
+            gate.DB.save()
+        elif role not in self.dresses or place not in PLACES or item and rewards.items().get(item, [None])[0] != cls:
             self.session.log(f"wardrobe: {role} cannot have {item} in place {place} of {name}")
             item = self.emotes.get(role, {}).get(kind, {}).get(place, 0)
         else:
@@ -197,6 +199,8 @@ class Wardrobe:
             for place in {*places, *self.emotes[other][kind]}:
                 if self.emotes[other][kind].get(place) != places.get(place):
                     self.place(kind, other, place, places.get(place))
+        if kind == "Emote" and role in self.emotes:
+            self.session.emotes.spread(role)
         gate.DB.save()
         self.session.entity_call(f"Emote.OnApply{kind}ToAllRoleResult", role, eid=self.session.avatar_id)
 

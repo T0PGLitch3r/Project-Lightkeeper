@@ -36,11 +36,14 @@ In short, for Windows:
 
 - **Android:** an app that runs the game and the server on the phone itself, without root ([`android/`](android/README.md)). A first test version, made on a Pixel 10.
 - **PS5:** runs on a jailbroken console through Playden, with the game and the server in one program ([`docs/setup_ps5.md`](docs/setup_ps5.md)). Tried on one PS5.
-- **A mod menu** on Windows and Android: fly, noclip, teleport, field of view, speed of the world, God mode, all activities, no borders ([`docs/mod_menu.md`](docs/mod_menu.md)).
+- **Custom emotes** in the game's quick emote wheel, three to start with and your own: [**how to add them**](emotes/README.md).
+- **A mod menu** on Windows, Android and PS5, as a file of its own that you add: fly, noclip, teleport, field of view, speed of the world, God mode, all activities, no borders ([`docs/mod_menu.md`](docs/mod_menu.md)).
 - **A free store:** everything costs nothing, and no payment service is ever asked ([`docs/store.md`](docs/store.md)).
 - **The whole map** stays loaded when you are out of bounds.
 - **AMD:** a way around a driver fault that closed the game on Radeon RX 9000 cards ([`docs/driver_guard.md`](docs/driver_guard.md)).
 - **An easier start:** one click copies the game from MuMu, and another makes the folder for the phone.
+
+What is new, changed and removed: [`docs/changes.md`](docs/changes.md).
 
 It is a modified version of the original, from 29 December 2026. Please do not report problems with this edition to KIexster's project.
 What follows is about both projects.

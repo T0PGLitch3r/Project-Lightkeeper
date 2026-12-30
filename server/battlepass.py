@@ -13,6 +13,7 @@ import bounties
 import combat
 import draws
 import gate
+import emotes
 import mods
 import handbook
 import hotfix
@@ -305,6 +306,8 @@ class Handlers:
         That never comes here: nothing is sold for money. belongs: the goods of the store that it is for."""
         if key == mods.OURS:  # not a purchase: the half of the mods inside the client says how it is
             self.mods.answered(product)
+        elif key == emotes.OURS:
+            self.emotes.answered(product)
         elif str(key) in goods():
             self.battlepass.buy(str(key))
         else:

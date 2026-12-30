@@ -6,6 +6,7 @@ mod backdrop;
 mod canvas;
 mod game;
 mod json;
+mod menu;
 mod mods;
 mod pick;
 mod prepare;
@@ -326,6 +327,7 @@ fn run(options: &Options, log: &mut Log) -> Result<(), String> {
             no_vsync,
             bodies,
             refresh: window::refresh(),
+            menu: menu::Menu::new(&paths.root, python.clone()),
             preparer: python.as_ref().map(|p| Preparer::new(p, &paths.root, &paths.runtime, &paths.loader, &paths.dump)),
         };
         let in_use = || window::game_is_open() || !port_is_free(port);

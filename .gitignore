@@ -43,3 +43,4 @@ __pycache__/
 # what a player puts there is his own
 /emotes/*
 !/emotes/README.txt
+!/emotes/README.md

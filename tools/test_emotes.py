@@ -1,4 +1,4 @@
-"""python -I tools/test_emotes.py [picture folder]: emotes of one's own (server/emotes.py, and `dance` in server/client/mods.py), with a made-up skeleton whose
+"""python -I tools/test_emotes.py [picture folder]: emotes of one's own (server/emotes.py, and `dance` in server/client/emotes.py), with a made-up skeleton whose
 bones lie in odd ways, and a made-up client that takes a change to a bone in each of the ways that a client could. It needs nothing of the game."""
 import io
 import json
@@ -169,12 +169,12 @@ class Game:
         character = types.ModuleType("MCharacter")
         character.RegisterLocalPoseModifierBoneName = lambda name: None
         sys.modules.update(MType=mtype, MObject=mobject, MCharacter=character)
-        with real_open(os.path.join(HERE, "..", "server", "client", "mods.py"), encoding="utf-8") as f:
+        with real_open(os.path.join(HERE, "..", "server", "client", "emotes.py"), encoding="utf-8") as f:
             text = f.read()
-        begin, end = text.index("    # ---- emotes of the player's own"), text.index('    DO = {"hop"')
+        begin, end = text.index("    # ---- emotes of the player's own"), text.index('    DO = {"dances"')
         mem = {"emote": None, "way": None}
         clock = types.SimpleNamespace(time=lambda: self.now)
-        space = {"MType": mtype, "V": Vector3, "mem": mem, "json": json, "time": clock, "answer": lambda **what: self.said.append(what),
+        space = {"MType": mtype, "V": Vector3, "mem": mem, "json": json, "time": clock, "answer": lambda **what: self.said.append(what), "trouble": lambda text, **more: self.said.append({"emote": text, **more}),
                  "note": lambda what: self.said.append({"note": what}), "save": lambda path, body: self.files.update({path: body}),
                  "open": lambda path, how: io.BytesIO(self.files[path])}
         lines = [line[4:] for line in text[begin:end].splitlines()]
@@ -253,6 +253,23 @@ check("the character's left, up and front", game.mem["emote"]["self"] == ((1.0, 
 game.player.instance.Translation = Vector3(0.6, 0, 0)
 game.run(0.1)
 check("walking ends it", game.mem["emote"] is None and not game.actor.modifier.bones)
+# the character on the game's own page: as long as that shows our tab
+game = Game("before", 4)
+shown = types.SimpleNamespace(page=True, ours=True)
+game.space.update(appearance=lambda: shown.page or None, on_ours=lambda u: shown.ours, doll=lambda u: game.player)
+himself = types.SimpleNamespace(instance=types.SimpleNamespace(Skeleton=None, Translation=Vector3(9, 9, 9)))
+game.files["/sdcard/e.bin"] = ours[0].pack()
+game.space["emote"](himself, "/sdcard/e.bin", "page")
+doll, game.player = game.player, himself
+game.space["doll"] = lambda u: doll
+game.run(1.0)
+check("the one on the page does it", game.mem["emote"]["state"] == "play" and bool(game.actor.modifier.bones))
+shown.ours = False
+game.run(0.1)
+check("until he opens another tab", game.mem["emote"] is None and not game.actor.modifier.bones and game.said[-1] == {"moves": 0})
+game.space["emote"](himself, "/sdcard/e.bin", "page")
+check("and what comes too late does nothing", game.mem["emote"] is None)
+
 game = Game("nothing", 1)
 game.begin(ours[0])
 game.run(1.0)
@@ -346,42 +363,107 @@ for prefix in ("mixamorig:", "Bip01 "):
         f.write(file(prefix).replace("ROOT Hips", f"ROOT {prefix}Hips") + "\n".join(rows) + "\n")
     check(f"names with {prefix}", near(emotes.bvh(os.path.join(folder, "x.bvh")).frames[2][1]["l_upper"][0], (0, -1, 0)))
 
-# the menu
+# the server's half
 os.remove(os.path.join(folder, "x.bvh"))
 for name, body in (("bad.bvh", "nonsense"), ("empty.bvh", ""), ("half.bvh", file()[:300]), ("notes.txt", "x"),
                    ("strange.bvh", "HIERARCHY\nROOT Tail\n{\n OFFSET 0 0 0\n CHANNELS 0\n}\nMOTION\nFrames: 2\nFrame Time: 0.03\n")):
     with open(os.path.join(folder, name), "w") as f:
         f.write(body)
-sys.modules["mods"] = mods = types.SimpleNamespace(tell=lambda text: said.append(text), FRESH_NAMES=os.path.join(folder, "sdcard", "n.json"), TOUCH=False, STATE={"music": 60})
-said, sent = [], []
-session = types.SimpleNamespace(log=lambda text: None, mods=types.SimpleNamespace(alive=True, say=lambda **what: sent.append(what)))
-mine = emotes.Emotes(session)
+sys.modules["mods"] = types.SimpleNamespace(FRESH_NAMES=os.path.join(folder, "sdcard", "n.json"))
+
+
+class Client:
+    """What the client gets: whole programs, and messages."""
+    def __init__(self, looks=None):
+        self.said, self.told, self.log, self.settled, self.avatar_id = [], [], lambda text: None, True, b"me"
+        self.mods = types.SimpleNamespace(send=self.send)
+        self.avatar = {"looks": looks or {}}
+        self.wardrobe = types.SimpleNamespace(emotes={"h1": {"Emote": {2: 6400018}}, "h2": {"Emote": {}}}, saved=lambda role: self.avatar["looks"].setdefault(role, {}),
+                                              tell=lambda role, name, place, value: self.told.append((role, name, place, value)))
+
+    def send(self, tree):
+        text = next((const for const in tree["module"]["consts"] if isinstance(const, str) and const.startswith("{")), None)
+        self.said.append(json.loads(text)["do"] if text else "all of it")
+        return True
+
+
+def now(book):
+    book.shared = book.shared[0], 0.0
+    book.at = 0.0
+    book.tick()
+
+
+client = Client()
+mine = emotes.Emotes(client)
 mine.folder = folder
-lines = []
-mine.rows(lambda *fields: lines.append([str(one) for one in fields]))
-check("ours, his, and what is wrong with the others", [line[2] for line in lines if line[0] == "go"] == ["Bounce", "Hello", "Robot", "My dance", "strange"]
-      and sum(line[0] == "note" and ".bvh:" in line[1] for line in lines) == 3)
-mine.change("3")
+now(mine)
+check("the client gets its half", client.said == ["all of it"])
+now(mine)
+check("once, and nothing before it answers", client.said == ["all of it"])
+mine.answered('{"alive": 1}')
+client.said.clear()
+now(mine)
+now(mine)
+(what, found), = client.said
+number = {name: k for k, name, _ in found}
+check("then the list, once", what == "dances" and [name for _, name, _ in found][:5] == ["Bounce", "Hello", "Robot", "My dance", "strange"])
+check("their numbers fit into the game's", all(emotes.FIRST <= k < emotes.FIRST + emotes.MANY + 9 for k in number.values() if k) and len({*number.values()}) == 6)
+check("the files that cannot be read are on it, too", [name for k, name, _ in found if k is None] == ["bad.bvh", "empty.bvh", "half.bvh"])
+client.said.clear()
+mine.pick(number["My dance"], "game")
 with open(os.path.join(folder, "sdcard", "lightkeeper_emote.bin"), "rb") as f:
-    check("the client gets the file", f.read() == dance.pack() and sent == [{"do": ["emote", "/sdcard/lightkeeper_emote.bin"]}])
+    check("the client gets the file", f.read() == dance.pack() and client.said == [["emote", "/sdcard/lightkeeper_emote.bin"]])
 check("no sound", mine.line() == ("sound", 0, 0, 0))
 mine.found[0] = types.SimpleNamespace(name="With sound", seconds=1, make=lambda: types.SimpleNamespace(pack=lambda: b"x", sound=b"y")), ""
-mine.change("0")
+mine.pick(number["Bounce"], "page")
+check("on the page, the character there", client.said[-1] == ["emote", "/sdcard/lightkeeper_emote.bin", "page"])
 check("a sound waits until the character moves", mine.sound[1] == b"y" and mine.line()[1] == 0)
-mine.moves(1)
+mine.answered('{"moves": 1}')
 check("and plays then", mine.line()[1] == mine.sound[0] and mine.line()[3] == 60)
-mine.moves(0)
+mine.answered('{"moves": 0}')
 check("and stops with him", mine.line()[1] == 0)
-sent.pop()
-mine.change("4")
-check("a file without a person says what is missing", "it has no pelvis" in mine.now and len(sent) == 1)
-mine.change("stop")
-check("and is told to stop", sent[-1] == {"do": ["emote", ""]})
-session.mods.alive = False
-mine.change("0")
-check("not without the client", len(sent) == 2 and "do not run" in said[-1])
+client.said.clear()
+mine.pick(number["strange"], "game")
+check("a file without a person says what is missing", client.said[0][0] == "tip" and "it has no pelvis" in client.said[0][1])
+client.said.clear()
+for wrong in (-1, 3, "1", None, 6400018):
+    mine.pick(wrong, "page")
+check("only what is there", client.said == [])
+
+# his quick menu
+hello = number["Hello"]
+check("one of ours goes into a place", mine.equip("h1", 2, hello) and client.told == [("h1", "roleEmoteSlots", 2, hello)])
+now(mine)
+check("and is told once", len(client.told) == 1)
+check("it is saved apart from the game's own", client.avatar["looks"] == {"h1": {"own": {"2": hello}}})
+client.told.clear()
+mine.spread("h1")
+check("everybody gets it", client.told == [("h2", "roleEmoteSlots", 2, hello)])
+check("one of the game's own takes its place", not mine.equip("h1", 2, 6400077) and client.avatar["looks"]["h1"]["own"] == {})
+client.told.clear()
+now(mine)
+check("and that is not told again", client.told == [])
+again = Client(client.avatar["looks"])
+later = emotes.Emotes(again)
+later.folder = folder
+later.answered('{"alive": 1}')
+now(later)
+check("the next time he has it again", again.told == [("h2", "roleEmoteSlots", 2, hello)])
+again.wardrobe.saved("h1")["own"] = {"2": number["My dance"]}
+now(later)
+os.remove(os.path.join(folder, "My_dance.bvh"))
+again.told.clear()
+now(later)
+check("without its file, the game's own is back", again.told == [("h1", "roleEmoteSlots", 2, 6400018)] and again.avatar["looks"]["h1"]["own"])
 mine.folder = os.path.join(folder, "nowhere")
 mine.look()
-check("no folder: only ours", len(mine.found) == 3)
+check("no folder: only ours", len(mine.found) == 3 and mine.numbers.keys() == {number[name] for name in ("Bounce", "Hello", "Robot")})
+silent = Client()
+book = emotes.Emotes(silent)
+for _ in range(20):
+    now(book)
+    book.since -= 60
+check("a client that never answers is left alone in the end", silent.said == ["all of it"] * emotes.TRIES)
+
 print(f"{good} passed, {bad} failed")
 sys.exit(bad > 0)

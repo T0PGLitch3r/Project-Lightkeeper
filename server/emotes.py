@@ -6,6 +6,9 @@ as seen by the person: left, up, forward. That fits any skeleton. The half in th
 Readers: `READERS` {ending: function(path) -> [Later]}. They only look what is in a file; it is read when the player picks it, in a thread of its own,
 as that takes seconds for a long one. BVH is what motion capture and Blender write."""
 import asyncio
+import functools
+import hashlib
+import json
 import math
 import os
 import re
@@ -327,15 +330,34 @@ def length(seconds):
     return f"{whole} second{'s' * (whole != 1)}"
 
 
+OURS = "lightkeeper emotes"  # how the half in the client marks its own messages (battlepass.cs_Recharge__CheckRechargeValid)
+CLIENT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "client", "emotes.json")
+FIRST, MANY = 1_930_000_000, 50_000_000  # the numbers that stand for them where the game has one for an emote. None of its own is there
+WAITS, TRIES = 12.0, 8  # seconds until the client's half is sent again if it does not answer, and how often
+LOUD = 60  # per cent
+
+
+@functools.lru_cache(1)
+def client():
+    """The half that runs inside the client, as tools/clientmods.py makes it."""
+    with open(CLIENT, encoding="utf-8") as f:
+        return json.load(f)
+
+
 class Emotes:
+    """Those of a session's player. The ones in his quick menu are saved in avatar["looks"][role]["own"]: {place: number}, apart from the game's own
+    (wardrobe.py): without this mod he has those again."""
     folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "emotes")  # a phone has it elsewhere (phone.py)
 
     def __init__(self, session):
         self.session, self.found, self.seen, self.wrong = session, [], None, []
+        self.numbers = {}  # number -> which one of those that were found
         self.sound = self.playing = None  # that of the one he has picked: (number, bytes); since when it moves
-        self.numbers = 0
+        self.sounds = 0
         self.turn = 0  # only the last one that he has picked is played
-        self.now = ""  # what the client says about the one that runs
+        self.sent, self.alive, self.tried, self.since, self.at = False, False, 0, 0.0, 0.0  # the half in the client
+        self.shared = None, 0.0  # the list that the client has, and when to look again
+        self.shown = {}  # (role, place) -> number, as the client has it
 
     def look(self):
         """What is in the folder, if it has changed."""
@@ -346,7 +368,7 @@ class Emotes:
             files = []
         if files == self.seen:
             return
-        self.seen, self.found, self.wrong = files, [(one, "") for one in ours()], []
+        self.seen, self.found, self.wrong, self.numbers = files, [(one, "") for one in ours()], [], {}
         for name, size, _ in files:
             try:
                 if size > BIG:
@@ -355,28 +377,107 @@ class Emotes:
             except Exception as e:  # noqa: BLE001  anything can be in such a file
                 self.wrong.append((name, str(e) if isinstance(e, ValueError) and str(e) else "it could not be read"))
                 self.session.log(f"emotes: {name}: {type(e).__name__}: {e}")
+        for k, (one, where) in enumerate(self.found):  # the same one has the same number tomorrow, whatever else is there
+            number = FIRST + int.from_bytes(hashlib.sha256(f"{where}/{one.name}".encode()).digest()[:6]) % MANY
+            while number in self.numbers:
+                number += 1
+            self.numbers[number] = k
 
-    def change(self, name):
-        import mods
-        if name == "again":
-            self.seen = None
-            self.look()
-            return mods.tell(f"{len(self.found)} emotes")
-        if name == "stop":
-            self.turn += 1
-            self.playing = None
-            return self.session.mods.say(do=["emote", ""])
-        number = int(name)
-        if not self.session.mods.alive:
-            return mods.tell("The mods do not run inside the game yet. The page Move says more")
-        later, self.turn, self.now = self.found[number][0], self.turn + 1, ""
+    # ---- the half in the client ----
+    def tick(self):
+        """Ten times a second."""
+        session, now = self.session, time.monotonic()
+        if now < self.at or not session.settled or not getattr(session, "avatar_id", None):
+            return
+        self.at = now + 0.1
+        if self.sent and not self.alive and now > self.since + WAITS and self.tried < TRIES:
+            self.sent = False
+        if not self.sent:
+            self.sent, self.since, self.tried = session.mods.send(client()["mod"]), now, self.tried + 1
+            if not self.sent:
+                self.at = now + WAITS
+        if self.alive:
+            self.share(now)
+
+    def say(self, *do):
+        """A message to the half in the client: LKE('{"do": [...]}')."""
+        call = json.loads(json.dumps(client()["call"]))
+        call["module"]["consts"] = [json.dumps({"do": do}) if const == "@" else const for const in call["module"]["consts"]]
+        self.session.mods.send(call)
+
+    def answered(self, text):
+        """What it says."""
+        said = json.loads(text)
+        if said.get("alive"):
+            self.session.log("emotes: they run inside the game")
+            self.alive, self.shared, self.shown = True, (None, 0.0), {}
+        if "moves" in said:
+            self.moves(said["moves"])
+        if "pick" in said:
+            self.pick(said["pick"], said.get("where"))
+        if said.get("emote"):
+            self.session.log(f"emotes: {said['emote']} {said.get('detail', '')}")
+        if said.get("error"):
+            self.session.log(f"emotes: inside the game: {said['error']}")
+
+    def share(self, now):
+        """The client gets the list when it is another one, and then what he has in his quick menu."""
+        if now < self.shared[1]:
+            return
+        self.look()
+        numbers, hint = {k: number for number, k in self.numbers.items()}, "Put your own .bvh or .bin files into the folder emotes"
+        found = [[numbers[k], one.name, os.path.splitext(where)[0] or hint] for k, (one, where) in enumerate(self.found)]
+        found += [[None, name, why] for name, why in self.wrong]
+        if found != self.shared[0]:
+            self.say("dances", found)
+        self.shared = found, now + 5
+        self.wear()
+
+    # ---- his quick menu ----
+    def chosen(self, role):
+        return self.session.wardrobe.saved(role).setdefault("own", {})
+
+    def wear(self):
+        """The client hears what has changed in the places of his characters. One whose file is gone gives its place back to the game's own."""
+        looks, wardrobe = self.session.avatar.get("looks", {}), self.session.wardrobe
+        wanted = {(role, int(place)): number for role in wardrobe.emotes for place, number in looks.get(role, {}).get("own", {}).items() if number in self.numbers}
+        for role, place in {*wanted, *self.shown}:
+            if wanted.get((role, place)) != self.shown.get((role, place)):
+                wardrobe.tell(role, "roleEmoteSlots", place, value=wanted.get((role, place)) or wardrobe.emotes[role]["Emote"].get(place))
+        self.shown = wanted
+
+    def equip(self, role, place, number):
+        """He puts something into a place (wardrobe.emote). Whether it was one of ours; one of the game's own takes the place of ours."""
+        if number not in self.numbers:
+            if self.chosen(role).pop(str(place), None) is not None:
+                self.shown.pop((role, place), None)
+            return False
+        self.chosen(role)[str(place)] = number
+        self.wear()
+        return True
+
+    def spread(self, role):
+        """Everybody gets his places (wardrobe.spread)."""
+        mine = dict(self.chosen(role))
+        for other in self.session.wardrobe.emotes:
+            if other != role:
+                self.session.wardrobe.saved(other)["own"] = dict(mine)
+        self.wear()
+
+    # ---- one of them ----
+    def pick(self, number, where):
+        """He has chosen one: on the game's page the character there shows it (page), else he does it himself."""
+        if number not in self.numbers:
+            return
+        later, self.turn = self.found[self.numbers[number]][0], self.turn + 1
+        place = ["page"] if where == "page" else []
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:  # a test
-            return self.play(self.turn, *self.read(later))
+            return self.play(self.turn, place, *self.read(later))
         turn = self.turn
-        loop.run_in_executor(None, lambda: loop.call_soon_threadsafe(self.play, turn, *self.read(later)))
-        return mods.tell(f"{later.name}. Move to stop")
+        loop.run_in_executor(None, lambda: loop.call_soon_threadsafe(self.play, turn, place, *self.read(later)))
+        return None
 
     def read(self, later):
         """(what the client gets, its sound, None), or (None, None, what is wrong)."""
@@ -387,51 +488,27 @@ class Emotes:
             self.session.log(f"emotes: {later.name}: {type(e).__name__}: {e}")
             return None, None, f"{later.name}: " + (str(e) if type(e) is ValueError and str(e) else "it could not be read")
 
-    def play(self, turn, data, sound, wrong):
+    def play(self, turn, place, data, sound, wrong):
         import mods
         if turn != self.turn:
             return
         if wrong:
-            self.now = wrong
-            mods.tell(wrong)
+            self.say("tip", wrong)
             return
         near = os.path.dirname(mods.FRESH_NAMES)  # the game's /sdcard
         os.makedirs(near, exist_ok=True)
         with open(os.path.join(near, "lightkeeper_emote.bin"), "wb") as f:
             f.write(data)
-        self.numbers += 1
-        self.playing, self.sound = None, (self.numbers, sound) if sound else None
-        self.session.mods.say(do=["emote", "/sdcard/lightkeeper_emote.bin"])
+        self.sounds += 1
+        self.playing, self.sound = None, (self.sounds, sound) if sound else None
+        self.say("emote", "/sdcard/lightkeeper_emote.bin", *place)
 
     def moves(self, on):
         """The client: it has begun, or it is over."""
         self.playing = time.monotonic() if on else None
 
     def line(self):
-        """For the menu, which has the sound: which one plays, for how many milliseconds, and how loud."""
-        import mods
+        """For the program, which has the sound: which one plays, for how many milliseconds, and how loud."""
         if self.playing is None or not self.sound:
             return "sound", 0, 0, 0
-        return "sound", self.sound[0], int(1000 * (time.monotonic() - self.playing)), int(mods.STATE["music"])
-
-    def rows(self, add):
-        import mods
-        self.look()
-        add("page", "Emotes")
-        add("search", "Search")
-        if self.now:
-            add("note", self.now)
-        add("button", "em_stop", "Stop", "or just move")
-        if SOUNDS:
-            add("slider", "music", "Sound of emotes", mods.STATE["music"], 0, 100, 5, "%")
-        place = None
-        for number, (dance, where) in enumerate(self.found):
-            if where != place:
-                add("head", os.path.splitext(where)[0] or "Lightkeeper")
-                place = where
-            add("go", f"em_{number}", dance.name, length(dance.seconds))
-        for name, why in self.wrong:
-            add("note", f"{name}: {why}")
-        add("head", "Your own")
-        add("note", "Put .bvh or .bin files into the folder emotes " + ("in Lightkeeper on this phone." if mods.TOUCH else "next to the folder server."))
-        add("button", "em_again", "Look into the folder again", "")
+        return "sound", self.sound[0], int(1000 * (time.monotonic() - self.playing)), LOUD

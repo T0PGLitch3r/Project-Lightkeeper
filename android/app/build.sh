@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh OUT.apk: the app (arm64 for phones, x86_64 for emulators and Chromebooks)
+# build.sh OUT.apk: the app, and next to it the two mods, Lightkeeper-mod-menu.zip and Lightkeeper-custom-emotes.zip (arm64 for phones, x86_64 for emulators and Chromebooks)
 # It needs what android/README.md lists, and first native code of python/ and server/build.sh. The key that signs it is LK_KEYSTORE
 # (its password LK_KEYSTORE_PASS); without one it makes a key of its own, and then the app cannot replace one with another key.
 # LK_RES: another folder with the pictures of java/res, for a copy with an icon of your own.
@@ -11,6 +11,7 @@ javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/classes $(find java/sr
 dalvik-exchange --dex --min-sdk-version=26 --output=$W/apk/classes.dex $W/classes
 cp $WORK/srv/python.zip $W/assets/
 cp server/{phone,pages}.py server/{settings,graphics}.json $W/srv/; cp server/settings.json $W/assets/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/
+python3 -I $ROOT/tools/split_menu.py $W/srv/server $W/mods  # each mod is a file of its own
 cp $ROOT/LICENSE $ROOT/NOTICE.md $W/srv/
 (cd $W/srv; zip -q -r $W/assets/server.zip .)
 [ -d licences ] && cp -r licences $W/assets/
@@ -27,4 +28,11 @@ K=${LK_KEYSTORE:-$WORK/own.keystore}; export LK_KEYSTORE_PASS=${LK_KEYSTORE_PASS
 [ -e $K ] || keytool -genkeypair -keystore $K -storepass "$LK_KEYSTORE_PASS" -keypass "$LK_KEYSTORE_PASS" -alias app -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Lightkeeper own build" 2>/dev/null
 zipalign -f 4 $W/a.apk $W/b.apk
 apksigner sign --ks $K --ks-pass env:LK_KEYSTORE_PASS --min-sdk-version 30 --v2-signing-enabled true --v3-signing-enabled true --out $OUT $W/b.apk
-rm -rf $W; ls -la $OUT; apksigner verify -v --min-sdk-version 30 $OUT | head -6
+# ... next to the app, and signed with the same key: the app takes no other (Mod.java)
+alias=$(keytool -list -keystore $K -storepass "$LK_KEYSTORE_PASS" 2>/dev/null | grep -m1 PrivateKeyEntry | cut -d, -f1)
+MODS=
+for m in menu:mod-menu emotes:custom-emotes; do
+  Z=$(dirname $OUT)/Lightkeeper-${m##*:}.zip; MODS="$MODS $Z"; rm -f $Z; (cd $W/mods/${m%%:*}; zip -q -r $Z .)
+  jarsigner -keystore $K -storepass:env LK_KEYSTORE_PASS -digestalg SHA-256 -sigalg SHA256withRSA $Z "$alias" > /dev/null
+done
+rm -rf $W; ls -la $OUT $MODS; apksigner verify -v --min-sdk-version 30 $OUT | head -6

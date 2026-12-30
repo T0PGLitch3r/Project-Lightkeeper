@@ -51,7 +51,7 @@ If your folder has another name or place, change it in all five paths. `Z:` is t
 
 ## Updating
 
-Close the game and copy the folders `build` and `server` of the new zip over those in `/data/playden-import/Lightkeeper`. Both are needed. Your save is not touched.
+Close the game and copy the folders `build`, `server` and `emotes` of the new zip over those in `/data/playden-import/Lightkeeper`. All are needed, and so are the new `Lightkeeper-mod-menu.zip` and `Lightkeeper-custom-emotes.zip` if you use them. Your save is not touched.
 
 ## 4. Play
 
@@ -59,7 +59,8 @@ Start it in Playden. The server needs some seconds before the game appears.
 
 - **Your save** on the PS5 is `runtime-ps5-test/gate_db.json`, apart from the one of the PC. To go on with the character of the PC, copy `runtime/gate_db.json` into
   `runtime-ps5-test` while the game is closed. Keep a copy of the one that it replaces.
-- **Mod menu:** **L1 + R3** opens and closes it ([`mod_menu.md`](mod_menu.md) has all buttons). It is drawn into the picture of the game. It opens and can be used on a PS5. Its letters come from a font inside the program, as a console has none.
+- **Custom emotes:** copy `Lightkeeper-custom-emotes.zip` to the same place as the mod menu, also zipped ([`emotes.md`](emotes.md)).
+- **Mod menu:** copy `Lightkeeper-mod-menu.zip`, still zipped, into the folder `Lightkeeper` on the console, next to `server`. **L1 + R3** opens and closes it ([`mod_menu.md`](mod_menu.md) has all buttons). It is drawn into the picture of the game. It opens and can be used on a PS5. Its letters come from a font inside the program, as a console has none.
 - **Typing:** a keyboard for the controller appears when the game wants a text, such as the name of a character ([`text_input.md`](text_input.md)). A USB keyboard works too.
 - **Colours too bright or pale:** the lines `the screen takes format` and `vkCreateSwapchainKHR` in `runtime-ps5-test/drloader.log` say which kind of picture the console offers and which one the game got.
 - `--run-seconds 0` means until you close it. `--width` and `--height` are the size of the picture.
