@@ -46,7 +46,14 @@ Following the mission step starts the matching tower. 20211 names 2000201, outsi
 We use the first playable tower in that rotation (2000501 in the tested tables). Otherwise the server would skip
 the mission as missing. `tools/test_realm_quests.py` simulates the three quests, including client step completions.
 
-20820 has no `autoGet`, so neither it nor the seven after it (20821-20827) ever come. What gave it to the player is not known.
+20820, the first of Efrideet's eight quests, has no `autoGet`: what gave it to the player is not known. Here it comes to who has her after step 35 of
+10191, the one that the quests of Jaren and Maru wait for (`quests.GIVEN`, ours). The seven after it follow by themselves.
+
+`10302` has no `autoGet` either. It is one call of Radegast's, and the name of the call (`PrimaryQuest_Season3_weekcrota`) says that it is about the weekly
+Crota. It has the condition of `10301` (80052), the quest that opens Season 3. Here it comes when that one is over; what gave it in the live game is not known (ours).
+
+`20309` and `20310` are conversations of two events, by the names of their dialogues: `side_guide_SQ_ReunionDay` (`TaskData.end` is 2025-12-04) and
+`side_guide_SQ_Dawning` (2026-01-08). Those events are over, so the quests do not come, on purpose.
 
 ## What the server sends
 
@@ -430,7 +437,6 @@ the void to three altars. At each he defeats those who come, and then holds the 
 - The switches of the level scripts: doors, machines and characters that should change with a step stay as they are. Who stands where
   after a step (`SCENES`) is only known for 10002.
 - A step can go on in several ways (choices in a conversation). Only the first is followed, and the log says so.
-- Quest 20820 and the seven after it.
 - Calls that come by themselves (`unlockCond` in `CommunicationData`), without a quest.
 - Training ranks (the hall itself is there, [training.md](training.md)): the Handbook shows "20/0" where the recording has "0/346".
 - The events of many targets of the later chapters.

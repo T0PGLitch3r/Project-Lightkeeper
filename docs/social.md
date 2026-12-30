@@ -88,6 +88,7 @@ the live game (2026-12-27, client 1.3.61482375). The letters come from a file th
 ```
 
 Every character gets each letter once; an `id` that is new is a new letter. `items` are the numbers of `ItemData`. Without the file there is no mail.
+Each request reads the file once. Edits take effect on the next request, even in the same session.
 
 - Part `igc`, `cmd` 323, asks for the list (`before_time`, `limit`, `excludeStates`) → `{"count", "has_more", "nextCursor", "data": [letter]}`; `nextCursor` is -1
   when there are no more. `cmd` 329 says what the player has done with some (`mails`: a letter and its new `states`, such as `read`), and gets each
@@ -181,7 +182,7 @@ each. Questions and answers are from the scripts (`InGameChatClient`, `ChatCompo
 | `cmd` | Question | Answer |
 |---|---|---|
 | 49 | A new channel: `targets`, `p2p`, `channelName`, `extra`. More players for a group: `channelId` or `channelInfo`, `targets` | `channelInfo` |
-| 53 | Channels: `cursor`, `limit`, `type` | `channelInfo` (a list), `count`, `nextCursor` (-1: no more) |
+| 53 | Channels: `cursor`, `limit`, `type` | `channelInfo` (a list), `count`, `nextCursor` (-1: no more, sending it back returns an empty page with the same count) |
 | 55 | Say: `channelId`, `message`, `messageType`, `extra`, `at_all`, `at_aids` | `done`, `messageId` |
 | 57 | Read up to: `channelId`, `ts` | `channelId` |
 | 61 | Messages: `channelId`, `beforeTime`, `afterTime`, `limitTime`, `limit` | `channelInfo`, `messages`, `summary` |

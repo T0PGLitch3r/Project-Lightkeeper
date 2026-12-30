@@ -50,12 +50,15 @@ import coliseum
 import commander
 import commissions
 import conditions
+import copies
 import cordon
+import crew
 import draws
 import duels
 import emanare
 import enchant
 import enemies
+import exotics
 import exploration
 import feats
 import fishing
@@ -64,6 +67,7 @@ import football
 import friends
 import handbook
 import handling
+import hardprey
 import haven
 import highs
 import hotfix
@@ -93,6 +97,7 @@ import quests
 import races
 import rankings
 import relics
+import reputation
 import research
 import resonance
 import rewards
@@ -317,11 +322,14 @@ def now_ms():
 
 
 # What is done ten times a second, in this order, and whether it wants to know the time (GateSession.work)
-JOBS = (("enemies", False), ("quests", False), ("strikes", True), ("shields", True), ("mutated", True), ("prey", True), ("legacy", True), ("bulwark", True), ("leviathan", True), ("trove", True), ("training", True), ("nine", True), ("season", True), ("race", True), ("combat", True), ("mods", False), ("store", True), ("abilities", True), ("bounties", True), ("fishing", True), ("duels", True), ("sparrow", True), ("others", True))
+JOBS = (("enemies", False), ("quests", False), ("haven", False), ("strikes", True), ("shields", True), ("mutated", True), ("prey", True), ("legacy", True), ("bulwark", True), ("leviathan", True), ("trove", True), ("training", True), ("nine", True), ("season", True), ("race", True), ("combat", True), ("mods", False), ("store", True), ("abilities", True), ("bounties", True), ("fishing", True), ("duels", True), ("sparrow", True), ("others", True))
+HOSTS = {"enemies", "shields"}  # for all who are in it with him (crew.py): only the host does them
+
+OFFLINE = "192.0.2.1"  # the address of "Offline" in the list of servers (drserver.py). It is one for documentation, which nobody has
 
 
 class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.Handlers, battlepass.Handlers, store.Handlers, cordon.Handlers, nine.Handlers,
-                  commander.Handlers, strikes.Handlers, football.Handlers, haven.Handlers, bounties.Handlers, fishing.Handlers, rankings.Handlers,
+                  commander.Handlers, strikes.Handlers, football.Handlers, haven.Handlers, bounties.Handlers, reputation.Handlers, rewards.Handlers, fishing.Handlers, rankings.Handlers,
                   training.Handlers, chase.Handlers, coliseum.Handlers,
                   sparrow.Handlers, races.Handlers, relics.Handlers, artifacts.Handlers, weaponry.Handlers, prey.Handlers, bulwark.Handlers,
                   archive.Handlers, duels.Handlers, mutated.Handlers, research.Handlers, emanare.Handlers,
@@ -331,6 +339,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.proto, self.addr, self.prefix = proto, addr, prefix
         ip = ".".join(str(x) for x in prefix[:4])
         self.name = f"{ip}:{prefix[4] << 8 | prefix[5]}"
+        self.offline = ip == OFFLINE  # he has chosen to play alone
         self.conv = None          # raw 4 conv bytes the client last used
         self.sid = SESSION_FLAGS
         self.cookie = os.urandom(20)
@@ -360,7 +369,6 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.draws = draws.Draws(self)
         self.quests = quests.Quests(self)
         self.handbook = handbook.Handbook(self)
-        self.mail = mail.Mail(self)
         self.commissions = commissions.Commissions(self)
         self.wardrobe = wardrobe.Wardrobe(self)
         self.season = season.Season(self)
@@ -374,6 +382,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.prey, self.legacy, self.bulwark = prey.Prey(self), legacy.Legacy(self), bulwark.Bulwark(self)
         self.leviathan, self.trove, self.research = leviathan.Leviathan(self), trove.Trove(self), research.Research(self)
         self.training = training.Training(self)
+        self.exotics = exotics.Exotics(self)  # before the perks, which reset it
         self.perks, self.emanare = perks.Perks(self), emanare.Emanare(self)
         self.fittings, self.handling = fittings.Fittings(self), handling.Handling(self)
         self.enchant, self.resonance = enchant.Enchant(self), resonance.Resonance(self)
@@ -387,8 +396,10 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.football = football.Football(self)
         self.haven = haven.Haven(self)
         self.others = others.Others(self)
+        self.crew = crew.Crew(self)
         self.over = False
         self.bounties = bounties.Bounties(self)
+        self.reputation = reputation.Reputation(self)
         self.fishing = fishing.Fishing(self)
         self.duels = duels.Duels(self)
         self.sparrow = sparrow.Sparrow(self)
@@ -561,6 +572,11 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
 
     # ---- RPC ----
     def call(self, method, body=b"", quiet=False):
+        self.send(method, body, quiet)
+        self.crew.told(method, body, quiet)
+
+    def send(self, method, body=b"", quiet=False):
+        """To this client alone."""
         idx = CLIENT[method]
         frame = struct.pack("<IH", 2 + len(body), idx) + body
         if not quiet:
@@ -643,6 +659,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         if name not in QUIET:
             self.log(f"-> {eid.decode()}.{name}({', '.join(repr(a)[:LOG_ARG] for a in args)})")
         self.call("entity_method", body, quiet=name in QUIET)
+        self.crew.called(name, args, eid)
 
     # ---- server-side Account (Client/Login/Account.py on the client) ----
     def cs_ReqClientRecorderUploadRate(self, eid):
@@ -730,7 +747,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
             self.weapons = props["Backpack_weaponData"]
             if not mission:
                 self.characters.ready(props)
-                props.update(**self.bounties.props(), **self.strikes.props(), **self.fishing.props(), **self.relics.props(props),
+                props.update(**self.bounties.props(), **self.reputation.props(), **self.strikes.props(), **self.fishing.props(), **self.relics.props(props),
                              **self.duels.props(), **self.mutated.login(),
                              **self.artifacts.login(), **self.wardrobe.props(props), **self.sparrow.props(props), **self.research.props(), **self.emanare.props(),
                              **self.enchant.props(), **self.resonance.props(), **self.catalysts.props(), **self.synthesis.props())
@@ -775,13 +792,16 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         position, yaw = start or prologue.begin(dungeon) or ([x, y, z], yaw)
         self.enter_space(spaceno, list(position), yaw, {"dungeon": dungeon, **more})
 
-    def enter_space(self, spaceno, position, direction, ex_data=None, out=False):
+    def enter_space(self, spaceno, position, direction, ex_data=None, out=False, copy=None, space_id=None):
         """Experimental: PlayerAvatar.TeleportIn(spaceno, spaceid, position, direction, pitchAngle,
         exData, checkSpace) loads a map on the client. It also works while the player is in another
-        space, or elsewhere in the same one."""
+        space, or elsewhere in the same one. copy: which one of the place, if not any (copies.py).
+        space_id: that of a mission in which others are already (crew.py)."""
+        self.crew.leave()
+        self.copy = 1 if ex_data and ex_data.get("dungeon") else copy or copies.choose(self, spaceno)
         out = out or bool(self.race.data) or bool(ex_data and ex_data.get("isMatchEnter"))
         self.characters.lend(self.quests.lead(ex_data["dungeon"]) if ex_data and ex_data.get("dungeon") else None)
-        self.spaceno, self.space_id, self.arrived, self.settled = spaceno, base64.b64encode(object_id()).decode(), False, False
+        self.spaceno, self.space_id, self.arrived, self.settled = spaceno, space_id or base64.b64encode(object_id()).decode(), False, False
         self.position, self.in_space = tuple(position), {}  # the client only tells it when the player moves
         self.dungeon = (ex_data or {}).get("dungeon")
         self.begin_mission(self.dungeon)
@@ -933,6 +953,10 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
             self.entity_call("State.HandleFromRPC", state, eid=self.avatar_id)
         self.rewards.new_day()  # the client leaves out the chests when the player has opened enough of them today
         self.join_scripts()
+        if self.crew.host:  # what is there is the host's
+            self.combat.arrive()
+            self.crew.arrived()
+            return
         self.quests.prepare()
         self.show_people()
         self.furnish()
@@ -1002,13 +1026,14 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         return [x, y, z], yaw
 
     def cs_ClientOfflineLogic__OnLeaveVolumeAfterTime(self, eid, script, key, *rest):
-        """The player has been in deep water, in an abyss or out of bounds for too long: this is a death."""
-        if not self.mods.on("noturn"):
+        """The player has been in deep water, in an abyss or out of bounds for too long: this is a death. If the server has seen the same
+        fall already (gets_somewhere) he is dead, and it does not count again (comeback)."""
+        if not self.combat.dead and self.arrived and not self.mods.on("noturn"):
             self.combat.fall(*self.way_back(script, key))
 
     def cs_ClientOfflineLogic__OnLeaveVolumeAfterTimeTeleport(self, eid, script, key, *rest):
         """The same, but an area of this kind only brings the player back."""
-        if not self.mods.on("noturn"):
+        if not self.combat.dead and not self.mods.on("noturn"):
             self.teleport(*self.way_back(script, key))
 
     def cs_AvatarLogin__OnM1VideoEnd(self, eid, *rest):
@@ -1046,7 +1071,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
 
     def cs_SuperAbility__OnExitTransform(self, eid, *rest):
         self.trove.surprises.put_down()
-        self.acts.drop()
+        self.crew.lead.acts.drop(self)
         self.abilities.leave()
 
     def cs_Role__SwitchRole(self, eid, role, *rest):
@@ -1069,8 +1094,10 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
             self.entity_call("State.SyncStateData", self.avatar_id.decode(), others.IDLE, eid=who.encode())
         elif who.encode() in self.monsters or who.encode() in self.parts or who.encode() in self.ships:
             if not self.enemies.waits(who.encode()):
-                self.monster_state(eid, who.encode())
-                self.enemies.ready(who.encode())
+                with self.crew.only():
+                    self.monster_state(eid, who.encode())
+                if not self.crew.host:
+                    self.enemies.ready(who.encode())
         elif who.encode() in self.people:
             state = "BattleState" if who.encode() in self.free else "Interact"
             self.entity_call("State.SyncStateData", eid.decode(), {"activeStateKeys": ["LowerIdle", state], "activeStateParams": {},
@@ -1082,20 +1109,21 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         """The model of a character is there (Npc.OnSkeletonLoaded), or all of an enemy with turrets (CompositeMonster.LoadFinsh)."""
         if eid == self.zev.eid:
             self.zev.shine()
-        else:
+        elif not self.crew.host:
             self.enemies.heads(eid)
 
     def cs_Perception__UpdateCandidateDataPacked(self, eid, who, flags):
         """What an enemy sees, whenever it changes (NonPlayerPerceptionComponent)."""
         if enemy := self.enemies.find(eid):
-            self.enemies.look(enemy, flags)
+            self.enemies.look(enemy, flags, self if self.crew.host else None)
 
     def cs_Skill__ReportSkillTimelineActionData(self, eid, report, *rest):
         """The blow of an enemy has hit somebody."""
         self.combat.struck(eid, report.get("skillID"), report.get("frameID"), report.get("data", {}).get("hitInfoList", []))
 
     def cs_MoveAnimation__SyncMoveAnimationPos(self, eid, position, *rest):
-        self.enemies.moved(eid, position)
+        if not self.crew.host:
+            self.enemies.moved(eid, position)
 
     def cs_Behavior__OnLandedChanged(self, eid, landed, *rest):
         self.landed = landed
@@ -1178,20 +1206,20 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         """The player has chosen something (an InteractData key). The answer lets the client open its panel."""
         self.entity_call("InteractAvatar.OnInteractAct", choice, eid.decode(), eid=self.avatar_id)
         self.strikes.use(eid)
-        self.acts.use(eid)
+        self.crew.lead.acts.use(eid, self)
         self.leviathan.use(eid)
         self.trove.use(eid)
         self.training.use(eid, choice)
-        self.nine.use(eid)
+        self.nine.use(eid, choice)
         self.football.use(eid)
         self.haven.use(eid)
-        self.picks_up(eid)
+        self.crew.lead.picks_up(eid)
         self.quests.use(eid, choice)
         exploration.use(self, eid, choice)
 
     def cs_Finish(self, eid, *rest):
         """The two halves of a picture (SceneEffectJigsawPuzzleEntity) are one on his screen."""
-        self.acts.solve(eid)
+        self.crew.lead.acts.solve(eid)
         for work in list(self.quests.work.values()):
             if hasattr(work, "solve"):
                 work.solve(eid)
@@ -1199,13 +1227,13 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
     def cs_TriggerInTrap(self, eid, *rest):
         """An electric ray (GroupingRayTrap) has touched the player."""
         self.trove.hunt.touched(eid)
-        self.acts.touched()
+        self.crew.lead.acts.touched(self)
 
     # An orb that the player has thrown (orbs.py). The client says where it is, and what it has hit
     def thrown(self, eid):
         """The orb, the slag of a mission or the ball of a quest, with this entity id."""
         balls = [getattr(work, "ball", None) for work in self.quests.work.values()]
-        return next((one for one in (self.leviathan.orb, *self.acts.slag, *balls) if one and eid == one.eid), None)
+        return next((one for one in (self.crew.lead.leviathan.orb, *self.crew.lead.acts.slag, *balls) if one and eid == one.eid and one.holder is self), None)
 
     def cs_MissileEntity__CalibrationEntityPosition(self, eid, spot, *rest):
         if orb := self.thrown(eid):
@@ -1387,6 +1415,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         which can be new, and None deletes it."""
         if eid == self.avatar_id:
             self.others.changed_at(path, value, oper)
+            self.crew.set(path, value, oper)
         *path, name = path
         item = prop_field(value, name, element=False) + b"".join(pb_field(6, prop_value(p)) for p in path)
         if value is None:
@@ -1446,6 +1475,10 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.entity_call("OnLogin", "local", "local", 1)
         if osiris.on():
             hotfix.send(self, hotfix.rows(osiris.for_client(game_table)), self.entity_id)  # before there is a player: he can be Osiris
+        if event := hardprey.opened(bounties.week()):
+            hotfix.send(self, hotfix.rows(event), self.entity_id)
+        if os.environ.get("DRGATE_LEVELS") == "1":
+            hotfix.send(self, hotfix.load(hardprey.RULES), self.entity_id)  # so that tools/gamedata.py can save it
         # and these before he has a FishComponent
         hotfix.send(self, [*hotfix.fishing_last(), *hotfix.mouse_in_films(), *hotfix.peaceful_places(), *hotfix.no_aim_in_supers(),
                            *hotfix.lumia(rewards.leaves())], self.entity_id)
@@ -1903,6 +1936,8 @@ class GateUdp(asyncio.DatagramProtocol):
             for key, s in list(self.sessions.items()):
                 if t - s.last_seen > 120:
                     s.log("session idle for 120 s: dropped")
+                    s.strikes.stop_looking()
+                    s.crew.leave()
                     del self.sessions[key]
                     continue
                 if s.over:
@@ -1911,4 +1946,5 @@ class GateUdp(asyncio.DatagramProtocol):
                     s.flush()
                 s.keepalive()
                 for name, timed in JOBS:
-                    s.work(name, timed)
+                    if not (name in HOSTS and s.crew.host or name == "prey" and s.prey.session is not s):  # not that of the host
+                        s.work(name, timed)

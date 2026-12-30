@@ -3,6 +3,27 @@
 How a strike runs in the client, and how `server/strikes.py` runs it. The first one is **The Pit** (dungeon 300301, map
 3003), alone, from the menu to the chest. Client 1.4.64158322.
 
+## Boss attacks from the prefab tables
+
+`MonsterPrefab` says with what a boss stamps (`stampSkillID`) and what it throws (`grenadeSkillID`). `combat.extras` takes both for every prefab with
+`Boss` in its name, mini-bosses included. `python -I tools/boss_skills.py` lists them, `tools/test_boss_stamps.py` checks each one.
+
+The client only loads the data of a skill when an enemy uses it, so most of them were missing. With `DRGATE_LEVELS=1` one boss for each of these
+skills (`combat.bosses`) shows it below the player, and `tools/gamedata.py` saves it. **Whoever made the tables before has to make them again.** Without
+the data of a skill the boss just does not use it.
+
+- **Stamps** reach as far as their data says (2 to 10 m). For some the server finds out who is hit (`Attack`), for others the client reports it
+  (`NonPlayerGraphColliderFrame`).
+- **Grenades** are bullets with a script of their own (`BulletData.workflow`). The client shows them, but does not report the explosion. So the server
+  counts: flight time from `bulletSpeed`, range from `boomRange`, and from 40 % of it on less damage, down to half (`EXPLODE_…_DECAY_…`).
+- **Left out**, because they do no damage in the client's data: `MS_Sphinx_Spear_Beacon`, `MS_Wizard_Default_03` and `MS_Psion_Sniperrifle_02`. Scripts of
+  the live server did the rest.
+- `MS_M0_Knight_Cleaver_01` has not been loaded yet.
+
+Ours: when they do it. A stamp counts like any other blow. A grenade is for a player 8 to 35 m away, as rare as the skills of `SECRET`, and lands
+where he stood when it was thrown. Of several at the same moment only one counts, because they fly apart. The others still get visual IDs,
+but the server ignores hit reports for them so a late report cannot deal extra damage.
+
 ## Who has what
 
 The client has the map, the **level script** (`JSS2`: every door, effect, enemy group and return point by name, with its
@@ -131,7 +152,18 @@ Some activities have a better reward a few times a week (`server/highs.py`): `Ga
 - The reward levels 101 to 110 are those of the season (`RewardLevelCfg`): 101 from team level 81 on, and one more for each stage of the season at
   team level 110. A Normal strike has nothing for them, so there the server gives what level 8 has; that is ours.
 
-The Energy itself is not taken: we have none. A bounty gives proficiency too, 10 for a high-value one and 3 for a common one, as in the recordings.
+The Energy itself is not taken, as in the live game: Season 4 removed it on 26 March 2026
+([The Game Post](https://thegamepost.com/destiny-rising-season-4-removes-pinnacle-energy-gacha-character-unlocks/)), and the
+[official notes of 9 April](https://www.playdestinyrising.com/news/20260408/41118_1295217.html) speak of "the old Pinnacle Energy counter". A bounty gives proficiency too, 10 for a high-value one and 3 for a common one, as in the recordings.
+
+### Rewards two or three times
+
+At the chest there are buttons for the reward two or three times, if its row in `GameplayRewardData` has the flag `double` or `third` (501 activities,
+with a condition in some rows). They cost one 5000002 or one 5000005, of which the battle pass and some vendors have the first. The client calls
+`NeedUseSPB` with 2 or 3 on the chest, and opens it a moment later. The server pays and rolls the reward so many times
+(`rewards.py`, `multiplied`). If the player has one of the better rewards of a week left, the first one is that, and so on until none is left; that is how
+the client's warning (`TID_Interact_PY_DOUBLE_REWARD_WARNING`, with how many he gets of each) reads. What the activity itself costs is worth something only
+once, which is ours. It is the same at the chests of the Realm of the IX.
 
 ## Not there yet
 
@@ -164,6 +196,8 @@ same course (`missions.STRIKES`) and their own level script, so where that puts 
   (`SkillLiteTransformData` 10008). When he dies he has to get it once more.
 - **Issakis** (the keys `weak` and `core`): eleven weak spots of `MonsterWeakSpotData`, of which one opens, by chance. Nothing else hurts him until it is
   broken. Then his energy core is open. In the raid two players see in other rooms which one it is; here he has to look for the one that glows.
+  A hit can break the selected spot before its two-second reveal. The phase waits another 1.5 seconds after
+  the break, so checking the step alone could still send OPEN after BROKEN. `tools/test_issakis.py` covers all eleven spots and the core.
 - **The bar of a boss** is at the top of the screen, as in the video (`SetMonsterHpUI`).
 - **Ours**: how many enemies a group has (so that the sum comes near `DungeonMonstersData`), how near one has to come to a goal, and when the
   helpers of a boss come. One player has the same enemies as three or six.
@@ -196,6 +230,20 @@ same course (`missions.STRIKES`) and their own level script, so where that puts 
   has the key gets through the big round doors (`FilterDoor`: 1 not there, 2 closed for everybody, else open for the buff in `canPassBuffID`, which
   the level script leaves out). At the end the gate rises (`RaidHopeDoor`: as soon as it has a state). Ours: a console is captured as soon as one stands
   on it, and he loses the key when he is over the bridge.
+- **Fulminator, from a recording** by another player of the community (a video does not show when things happen, nor which skill is which):
+  - **Trip mines** (`mines.py`, the key `mines`): ten `TripMine` of the level script around the elevator. Who touches a beam sets it off, and so does
+    a shot. How long each beam is, is from the recording, and so is the radius of 7 m. What it costs is ours.
+  - **The storm of the last fight** (`storm.py`, the key `storm`): the rain (`Weather_weather` on a `WeatherVolume`), the light (`worldWeathers`), the
+    current in the four cables, and the tower that opens, turns, and closes when Vanok is dead.
+    The closing sequence lasts seven seconds. Leaving during it detaches the storm in `Acts.over`.
+    Delayed callbacks check that the same storm is still attached, even while the old `Acts` object remains in the session.
+  - **Vanok in the control room** (the keys `roars` and `flees`): he roars and runs away. Nobody can stop him.
+  - **Ships** (the key `skiff`): the fourth group and the helpers of Vanok come in one. When they get off is ours.
+  - **What Vanok does** (`combat.SECRET`): a blow around him, a leap at the player, a storm around him, a heavy shot. The live server hurt the
+    player in that storm with a workflow that nobody has; how far it reaches and what it costs is ours (`combat.STORMS`). In two more skills
+    (`MS_Captain_Strike1_02`, `_05`) lightning strikes at places that the server makes as magic fields. The client did not show ours (20010,
+    20009 and 501 as `MagicField`, 2026-12-29), and nobody can get out of the way of what he does not see, so Vanok does not use them.
+  - **Marauders** appear out of the air (two workflows, `enemies.cloak`), and the **music** goes on with the steps.
 - **The control room of Fulminator** (`Script.capture`, the key `zone`): the `OccupyPointPVE` of the level script. He has to stand in its ring (5.5 m)
   for 55 s, as long as it took the three in the video. The client shows the bar. That what he has does not get less when he leaves is ours.
 - **Slag** (`orbs.Slag`, the key `slag`), the "bomb" of The Foundry. The Colossi and the Centurion whom the level script calls "掉球怪" leave it when
@@ -227,7 +275,8 @@ for the missions ([missions.md](missions.md) says how, and what of it is a guess
   itself); the traps (`CabalTrap` tells the server with `ReqEntityEnterClientRadar` when that beast steps into one, and only then); the beast's five
   weak spots, legs and tail; and who stands on the terraces in which phase (names in the level script). Ours: when a phase begins (75 and 40
   percent of what the two have together), that a trap holds the beast for 8 seconds and opens again after 25, and that its weak spots are open
-  just then. A blow that is still to come has to be dropped when a trap catches it: after the state 269 it is a script error.
+  just then. Only the three arena `CabalTrap` entities can trigger the hold. The cage shares their scene and previously
+  could start the same hold and cooldown if reported as the trigger. A blow that is still to come has to be dropped when a trap catches it: after the state 269 it is a script error.
 - **Apadana** (`300701`) has its bosses from `server/apadana.py`. From the client: who is there (`DungeonMonstersData`; with this course the
   numbers of all kinds are exactly those of the list) and the parts of the last fight (level script `RSS6`). Six "keepers of the dream" stand
   around Jaloc, Dreamkeeper; then comes the phantom of Ta'mor; in another place six more keepers, three tentacles while Ta'mor watches, and
@@ -303,5 +352,18 @@ strikes that nobody has recorded.
 - The state of the mission is a `DungeonLegendaryCampaignDataEntity`. `gameStartTime` starts the clock on the screen, `gameEndTime` stops it.
 - `reviveTime` is how often the player can still come back: two times (`DungeonNumericalData` 35, `wipeOutLimit`). After that
   `Dungeon.Failed` with a result like that of `Dungeon.Succeed` ends the mission.
-- **What is ours**: all sixteen are open from the beginning. The rewards for the times come by themselves with the result, no recording shows how
-  the live server gave them. A fall does not cost a revive, because we do not know every platform. The special enemies ("Shinkas") are missing.
+- In the live game four of the missions were open each week, until the reset on Monday. That1Guy, who played it, knows two of the weeks: "Surrounded,
+  Revelations, Forgotten Bounty, Trespassers", then "Mine Rescue, Labyrinth, Desperado, Armageddon", and each mission "switches between" two shields
+  and Shinkas each time it comes. The data fits: the sixteen pages are eight missions with two forms each (`ActivityRuleData.challengeInfoNew`), which
+  makes four weeks. With `DRGATE_LIMITS=1` ([upgrades.md](upgrades.md), "Which activities are open") only those of the week are open.
+- A fall out of the place costs a revive too, as he says: in the areas that the game has for it (`OnLeaveVolumeAfterTime`), and below the floor, where
+  only our server sees it. "Surrounded" has no such area at all (`OfflineLandMineData`), the other seven do.
+- Which four a week has is from the dates of videos: [Labyrinth on 14 May 2026](https://www.youtube.com/watch?v=uqND-VD7wvc), then
+  [Surrounded on 18 May](https://www.youtube.com/watch?v=jFI6wde3iis). In 2025 the two groups took turns as well, but on the other weeks:
+  [Revelations on 4 September](https://www.youtube.com/watch?v=-NMqNbUFxRw), [Labyrinth](https://www.youtube.com/watch?v=VwkAjYBzVyA) and
+  [Desperado](https://www.youtube.com/watch?v=WAg1OLty2fs) on 23 September, [Forgotten Bounty on 1 October](https://www.youtube.com/watch?v=zwbNTnTfahM).
+  These are the dates of the uploads, not of the runs. If they fit, the live game skipped or repeated a week in between; that is our conclusion, no
+  source says so. We count from the latest one (`strikes.SEEN`).
+- **What is ours**: without the switch all sixteen are open from the beginning. Which of its two forms a mission has in which week is a guess. Who is online on Monday at 4:00 gets the new four at once. Falls where the server finds that there is no ground cost
+  nothing: we do not know every platform. The rewards for the times come by themselves with the result, no recording shows how
+  the live server gave them. The special enemies ("Shinkas") are missing.

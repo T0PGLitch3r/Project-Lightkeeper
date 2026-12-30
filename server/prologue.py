@@ -483,7 +483,7 @@ class Prologue:
                     self.show_ammo(slot)
         if "take" in step:  # there is no way for him (missions.py)
             self.hole = None
-            self.teleport(*step["take"])
+            self.crew.go(*step["take"])
         self.place_zev(step)
         if "music" in step:
             self.play_music(step["music"])
@@ -647,7 +647,7 @@ class Prologue:
         shift = self.nearer(group[0][1]) if self.hole else (0.0, 0.0, 0.0)
         come = []
         for prefab, place, yaw, *hp in group:
-            prefab = self.shields.kind(prefab)
+            prefab = self.shields.comes(prefab)
             at = tuple(a + b for a, b in zip(place, shift))
             way = (above, above, SKIFF_DROPS) if above else LEAPS.get(place) if self.beginner else None
             arrival, looks = way and leap(at, *way), {}
@@ -673,6 +673,7 @@ class Prologue:
             self.next_step()
 
     def reinforce(self, enemies):
+        enemies = self.acts.carry(enemies)
         self.helpers += self.enter([enemy for enemy in enemies if enemy[1] not in SKIFFS])
         for enemy in enemies:
             if enemy[1] in SKIFFS:
@@ -694,7 +695,7 @@ class Prologue:
 
     def ship(self, cls, prefab_id, key, position, yaw=None, **more):
         """A ship of the Fallen. Nobody can hurt it."""
-        things = missions.script(M1)
+        things = missions.script(self.mission)
         if key not in things or prefab_id not in table("BasePrefab/MonsterPrefab"):
             return None
         known = missions.ids(things, key)
@@ -711,16 +712,22 @@ class Prologue:
         prefab, place, yaw = enemy[:3]
         key = SKIFFS[place]
         above = missions.script(M1).get(key, {}).get("Property", {}).get("position")
-        skiff = above and self.ship("SpawnShip", SKIFF, key, above)
-        if not skiff:
+        if not above or not self.bring_all(key, above, [(prefab, place, yaw)]):
             self.helpers += self.enter([enemy])
-            return
+
+    def bring_all(self, key, above, crew, after=0.0):
+        """The same for several who jump down one after the other. Returns whether there is such a ship."""
+        skiff = self.ship("SpawnShip", SKIFF, key, above)
+        if not skiff:
+            return False
         call = asyncio.get_running_loop().call_later
         there = SKIFF_LOADS + SKIFF_ENTERS
         call(SKIFF_LOADS, self.order, skiff, {"enterAnim": SKIFF_COMES})
-        self.later(there, self.step, functools.partial(self.drop, prefab, place, yaw, above))
+        for number, one in enumerate(crew):
+            self.later(there + after * number, self.step, functools.partial(self.drop, *one, above))
         call(there + SKIFF_STAYS, self.order, skiff, {"leaveAnim": SKIFF_GOES})
         call(there + SKIFF_STAYS + SKIFF_LEAVES, self.remove_entity, skiff)
+        return True
 
     def order(self, ship, props):
         if ship in self.guids:
@@ -746,6 +753,7 @@ class Prologue:
         self.entity_call("Movie.FreezeTime", False, eid=self.avatar_id)
 
     def finish(self):
+        self.acts.finished()
         if not self.beginner:
             self.log(f"mission {self.mission}: won")
             if self.nine.tower:
@@ -867,7 +875,7 @@ class Prologue:
         enemies = self.story[self.step]["enemies"]
         self.end_node()
         self.start_node(NODE_KILL_MONSTER, self.quest, text, killType=2, num=len(enemies),
-                        prefabIDs=sorted({self.shields.kind(prefab) for prefab, *_ in enemies}))
+                        prefabIDs=self.shields.kinds({prefab for prefab, *_ in enemies}))
 
     def play_music(self, number):
         """The client starts the music when it hears of the first piece, and goes over to each one that comes after it."""
@@ -880,7 +888,9 @@ class Prologue:
             self.node = None
 
     def cs_Task__TryFinishEtsTaskNode(self, eid, node, *rest):
-        if node == self.node and not self.taking and self.step < len(self.story) and "go" in self.story[self.step]:  # "Mission Complete" is after the last
+        if self.crew.host:
+            self.crew.host.cs_Task__TryFinishEtsTaskNode(eid, node)
+        elif node == self.node and not self.taking and self.step < len(self.story) and "go" in self.story[self.step]:  # "Mission Complete" is after the last
             self.there()
 
     def there(self):
@@ -921,6 +931,9 @@ class Prologue:
 
     def gets_somewhere(self):
         """The player is in another place now, on his feet or on a platform."""
+        if self.crew.host:
+            self.crew.moved()
+            return
         step = self.story[self.step] if 0 <= self.step < len(self.story) else {}
         self.feel_ground()
         if self.beginner and self.step >= 0:
@@ -931,9 +944,15 @@ class Prologue:
         if (self.position[1] < self.floor and self.back and not self.combat.dead and time.monotonic() > self.fell + 2
                 and not self.mods.roams(self.position[1], self.floor)):
             self.log("prologue: fell, back to the last checkpoint")
-            self.teleport(*self.comeback())
+            back = self.comeback()
+            if self.strikes.legendary and self.strikes.data and self.arrived and not self.watching:
+                self.combat.fall(*back)  # there it costs a revive (strikes.Strikes.drop)
+            else:
+                self.teleport(*back)
         elif self.hole and not self.combat.dead:
             self.go_around(step)
+        elif "go" in step and not self.acts.brings(step, self):
+            pass  # another one has what is to be brought
         elif "go" in step and math.dist(self.position, step["at"]) < step.get("range", 4):
             if not self.taking:
                 self.there()
@@ -991,13 +1010,14 @@ class Prologue:
 
     def cs_OnEnterGate(self, eid, who, *rest):
         """The player goes through a gate of the Vex."""
-        if eid in self.gates:
-            self.teleport(*self.gates[eid])
+        if there := self.crew.lead.gates.get(eid):
+            self.teleport(*there)
 
     def cs_OnHitGP2SpaceShip(self, eid, *rest):
         """A shell from the gun of the train has hit the ship (guns.py)."""
-        if self.acts.gun and self.acts.gun.hit(eid):
-            self.later(1.0, self.step, self.held)
+        lead = self.crew.lead
+        if lead.acts.gun and lead.acts.gun.hit(eid, self):
+            lead.later(1.0, lead.step, lead.held)
 
     def touch_ground(self):
         """The client says that he has taken off, or landed (Behavior.OnLandedChanged). If he stands still then, it says nothing more."""
@@ -1333,6 +1353,7 @@ class Prologue:
             weapons = {w: {"weaponID": w, "isShow": True, "attachBone": "", "exoticResonance": {}} for w in prefab.get("weaponIDList", [])}
             return {**prefab["Property"], "prefabID": name, "hp": hp, "maxhp": hp, "level": self.combat.level, "camp": camp,
                     "rotation": [0.0, yaw, 0.0], "Weapon_weapons": weapons, "finalValue": {"maxHP": hp},  # for its health bar
+                    "protectedParts": {"all": 0},  # without any the client takes all of it as protected, and no ability aims at it
                     "combatSceneId": self.combat.scene, "WeakSpot_weakSpotData": {
                         name: {"weakSpotName": name, "state": walker.OPEN if combat.EYE.get(prefab_id) == name else spot["initialState"]}
                         for name, spot in combat.weak_spots(name).items()}, **more}
@@ -1406,7 +1427,7 @@ class Prologue:
                 self.ammo[self.slot][2] = max(0, self.ammo[self.slot][2] - 1)
                 self.abilities.osiris.fired()
                 self.show_ammo(self.slot)
-                self.acts.fired()
+                self.crew.lead.acts.fired(self)
                 if self.beginner and not self.guides and self.slot == "kinetic" and self.ammo[self.slot][2] <= BULLETS[RIFLE][0] // 4:
                     self.explain(RELOAD)
             if command == CMD_HIT:
@@ -1420,8 +1441,8 @@ class Prologue:
                     monster = hit[KEY_TARGET_ID].encode()
                     if self.legacy.hit(monster, self.crack(hit, grenade) if data.get(KEY_ID) not in self.abilities.spells else None):
                         pass
-                    elif self.trove.hit(monster) or self.quests.hit(monster) or self.acts.hit(
-                            monster, self.crack(hit, grenade) if data.get(KEY_ID) not in self.abilities.spells else None):
+                    elif self.trove.hit(monster) or self.quests.hit(monster) or self.crew.lead.acts.hit(
+                            monster, self.crack(hit, grenade) if data.get(KEY_ID) not in self.abilities.spells else None, self):
                         pass
                     elif self.training.hit(monster, self.crack(hit, grenade) if data.get(KEY_ID) not in self.abilities.spells else None,
                                            hit.get(KEY_HIT_POS)):
@@ -1444,11 +1465,11 @@ class Prologue:
     def shoot(self, monster, hit, grenade, share=1.0):
         if self.slot in self.ammo and (enemy := self.enemies.find(monster)):
             uid, weapon, *_ = self.ammo[self.slot]
-            closed = enemy.walker.closed if enemy.walker else self.acts.closed(monster)
+            closed = enemy.walker.closed if enemy.walker else self.crew.lead.acts.closed(monster)
             mine = {"weaponID": weapon} if self.bulwark.data else self.weapons.get(uid, {"weaponID": weapon})  # there everybody is the same
             amount, weak = self.combat.strength(mine, grenade, enemy.prefab_id, hit, share, closed)
             away = math.dist(self.position, hit.get(KEY_HIT_POS) or enemy.pos)
-            amount *= self.perks.stronger(monster, enemy, weak, grenade, away) * self.feats.gun(weak, grenade, away)
+            amount *= self.perks.stronger(monster, enemy, weak, grenade, away) * self.feats.gun(weak, grenade, away, monster)
             amount *= self.traits.gun(monster, weapon, weak) * self.abilities.osiris.gun(weak, monster)
             if self.characters.role == cn_tarik.ROLE:
                 ctx = dict(gun=True, shot=self.feats.volley)
@@ -1482,11 +1503,12 @@ class Prologue:
     def damage(self, monster, hit, amount, weak=False, how=None, tower_element=None, *, tariq=None, blast=False):
         """how: the id of the weapon, or the number of the skill. blast: an explosion of a weapon."""
         monster = self.parts.get(monster, (monster,))[0]
-        hp, enemy = self.monsters.get(monster, 0), self.enemies.find(monster)
-        if hp <= 0 or enemy and enemy.immune or self.guarded(monster):
+        hp, enemy, lead = self.monsters.get(monster, 0), self.enemies.find(monster), self.crew.lead  # lead: whose mission it is
+        if hp <= 0 or enemy and enemy.immune or lead.guarded(monster):
             return
-        self.way = math.inf, 0.0, self.way[2]
-        shown, whole = {}, amount
+        lead.way = math.inf, 0.0, lead.way[2]
+        self.prey.by = self
+        shown, whole, left = {}, amount, None
         if tariq is not None:
             amount *= cn_tarik.factor(self.feats, tariq)
         if enemy:
@@ -1495,14 +1517,18 @@ class Prologue:
             amount = self.bulwark.taken(enemy, amount) * self.research.stronger(enemy) * self.perks.exposed(monster)
             if enemy.walker:
                 amount = enemy.walker.hit(combat.spot(enemy.prefab_id, hit[combat.KEY_HIT_PART]) or "" if combat.KEY_HIT_PART in hit else None, amount)
-            amount = self.acts.struck(monster, enemy, hit, amount)
+            amount = lead.acts.struck(monster, enemy, hit, amount)
             if tower_element is not None:
                 amount, shown = self.shields.catch(monster, amount, how, hit, tower_element)
             elif hit:  # without one it is something that kills him in any case
                 amount *= self.shields.surge(how)
+                if self.strikes.cordon:
+                    amount = self.cordon.taken(monster, amount, blast)
                 amount, shown = self.shields.catch(monster, amount, how, hit)
             whole = amount + shown.pop(shields.KEY_CAUGHT, 0.0)
-            amount += shown.get(shields.KEY_BURST, 0.0)
+            amount = self.prey.fatal(monster, enemy, hp, amount + shown.get(shields.KEY_BURST, 0.0))
+            left = lead.acts.hurt(monster, max(0.0, hp - lead.leviathan.spare(monster, hp, amount)))
+            amount = max(0.0, hp - left)  # some bosses stop at a certain health: that is no kill
             self.strikes.dealt(enemy, min(hp, amount))
             self.training.dealt(min(hp, amount), how, hit.get(KEY_HIT_POS))
             if hit and how is not None:
@@ -1511,8 +1537,8 @@ class Prologue:
                 self.bounties.hit(enemy, min(hp, amount), weak, how, hp <= amount)
                 if hp <= amount:
                     self.season.happened("KillMonster")
-                    self.triumphs.killed(enemy, weak)
-        hp = self.monsters[monster] = self.acts.hurt(monster, max(0.0, hp - amount))
+                    self.triumphs.killed(enemy, weak, how)
+        hp = self.monsters[monster] = lead.acts.hurt(monster, max(0.0, hp - amount)) if left is None else left
         if tariq is not None and enemy:
             cn_tarik.dealt(self.feats, monster, tariq, whole)
         self.set_props(monster, {"hp": hp})
@@ -1524,9 +1550,9 @@ class Prologue:
             self.entity_call("Behavior.ShowDamageHintList", hints, eid=self.avatar_id)
         if enemy and hit and how is not None:
             self.traits.dealt(monster, whole, how)
-        while monster in self.fight[:1] and self.to_come and 0 < hp < self.to_come[0][0] * self.full[monster]:
-            _, others, *place = self.to_come.pop(0)
-            self.reinforce(others)
+        while monster in lead.fight[:1] and lead.to_come and 0 < hp < lead.to_come[0][0] * self.full[monster]:
+            _, others, *place = lead.to_come.pop(0)
+            lead.reinforce(others)
             if place:
                 boss = self.enemies.find(monster)
                 boss.post = list(place[0])
@@ -1543,6 +1569,7 @@ class Prologue:
                 if self.characters.role == cn_tarik.ROLE:
                     cn_tarik.killed(self.feats, monster)
                 self.emanare.killed()
+                self.prey.by = self  # what else went off with it may have been the host's
                 self.prey.killed(enemy, weak, how)
                 self.legacy.killed(enemy)
                 self.mutated.killed(enemy, how)
@@ -1563,7 +1590,7 @@ class Prologue:
                     self.entity_call("State.Handle", STATE_DIE, {"fromEntityID": self.avatar_id.decode(), "type": 0, "dir": 0,
                                                                  "zone": "", "elementType": 0}, eid=one)
                 asyncio.get_running_loop().call_later(walker.LIES if enemy and enemy.walker else 6, self.remove_entity, monster)
-                self.beaten(monster)
+                lead.beaten(monster)
         if enemy:
             self.nine.gifts.struck(monster, amount, weak, how)
             self.prey.struck(monster, amount, how)

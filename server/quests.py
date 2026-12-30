@@ -53,6 +53,9 @@ SCENES = {10002: [(1, ("PQ-C0-02_rio2KyCUv8iYTQxSca3UGM", "PQ-C0-02_YxqDibh7Q2B3
 MAIN = 4  # UConst.TaskTypeEnum: a quest of the story
 LEVEL = 1  # UConst.AchievementType: a TaskNewbie waits for a chapter of the Handbook; the other kind for a team level
 UNRELEASED = (20207, 20211)  # local follow-ups to 10164, see docs/quests.md
+# OURS: quests that the live game gave in a way that we do not know -> the step after which they come here. Efrideet's come after the one that
+# Jaren's and Maru's wait for, the newest of the others. Radegast's call about the weekly Crota comes after the quest that opens Season 3
+GIVEN = {20820: "10191:35", 10302: "10301:9"}
 SWITCHES = {"View_X _off": 1, "PQ_Gate_Off": 1}  # those of a new player, as recorded: Xûr and the gate to the Realm of the IX come with 10164
 SILENT = "TaskActivate", "TaskDelay"  # steps that are the server's own: nothing for the player to do
 BY_CLIENT = "TaskTargetPos", "TaskTargetListen", "TaskGuideComplete", "TaskItemNum"  # those that the client reports as done
@@ -171,6 +174,21 @@ def activity(param):
     return param.get("tempEntrance_ID") or param.get("gamePlayID")
 
 
+@functools.lru_cache(None)
+def missions_of():
+    """The steps that wait for a mission: {activity: [(quest, idx)]}."""
+    found = {}
+    for quest in combat.table("TaskData"):
+        for node in ((script(quest) or {}).get("NodeData") or {}).values():
+            if node["Type"] == "TaskGamePlaySuccess" and activity(node["Param"]):
+                found.setdefault(activity(node["Param"]), []).append((int(quest), node["Param"].get("idx")))
+    return found
+
+
+def steps_for(gameplay):
+    return missions_of().get(int(gameplay), [])
+
+
 def rules(param):
     """Its kind and its dungeons."""
     return combat.table("ActivityRuleData").get(str(activity(param)), {})
@@ -274,6 +292,7 @@ class Quests:
         """For DRGATE_LEVELS (enemies.py). again: there may be more scripts of quests than before."""
         if again:
             script.cache_clear()
+            missions_of.cache_clear()
         return scripts()
 
     def node(self, quest):
@@ -418,11 +437,13 @@ class Quests:
             extra = quest in UNRELEASED
             if extra and "10164" not in self.finished():
                 continue
+            if quest in GIVEN:
+                extra = handbook.step_done(self.session, *map(int, GIVEN[quest].split(":")))
             if (extra or wants.get("Formal")) and self.ready(quest, wants):
                 if not script(quest):
                     self.missing(quest)
                 elif (extra or script(quest)["TaskData"].get("autoGet")) and self.ready(quest, script(quest)["TaskData"]):
-                    if extra and not any(self.realm_run(node["Param"]) for node in script(quest)["NodeData"].values()
+                    if quest in UNRELEASED and not any(self.realm_run(node["Param"]) for node in script(quest)["NodeData"].values()
                                          if node["Type"] == "TaskGamePlaySuccess"):
                         continue
                     found.append(quest)
@@ -995,6 +1016,14 @@ class Quests:
         if kind in (nine.ORDER, nine.CHAOS, nine.EXPANSE):
             towers = nine.expanse() if kind == nine.EXPANSE else combat.table("DungeonCrawlData")
             return next((tower for tower in sorted(map(int, towers)) if nine.mode(tower) == kind and self.session.nine.known(tower)), None)
+
+    def asks_for(self, gameplay):
+        """Whether a quest is at a step that waits for just this activity."""
+        return any(int(gameplay) in (activity(param), self.realm_run(param)) for _, param in self.missions())
+
+    def played(self, gameplay):
+        """Whether the player has won a mission of the story. Those are not in avatar["finished"], but the step that waited for it is done."""
+        return any(handbook.step_done(self.session, *step) for step in steps_for(gameplay))
 
     def playable(self, param):
         return (rules(param).get("gameplayType") == STRIKE or bool(self.realm_run(param)) or bool(prey.dungeon(activity(param)))

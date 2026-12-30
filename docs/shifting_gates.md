@@ -71,7 +71,7 @@ the things. Mostly it begins when the boss has 60 % of his health left. Then not
 | Servitor | four places called "split" | four small ones come out of it, beat them |
 | Walker | five Shanks and then seven, three rocket launchers high up, a fan that carries one there, warning lights | the first ones at 66 %, with the launchers and the fan, the others at 33 % |
 | Captain | electric rays, two groups at two heights | they come in turn, all the time, two seconds after one sees where. The client says when the player touches one |
-| Ogre | a shield and four balls to throw, but far away from his arena | nothing |
+| Ogre | a shield and four balls to throw, but far away from his arena | one four-second shield at 60% health, then damage resumes automatically. The 60% trigger and four-second duration are ours. The balls are unused |
 
 ## Events
 
@@ -195,7 +195,9 @@ all the same.
 - A place in a match is worth `baseScore` of the rank, and `streakScore` for one win after the other. That these two are added up, and nothing else, is ours:
   `playScore`, `activeScore` and `eloKValue` are not used. A new season begins at `resetRank`; that its score is the lowest of that rank fits the scores of
   other players in recordings.
-- The cards do what their texts say. Ours: the parts of the damage are added up, how far the zone of a detector reaches (25 m), that Central Excitation gets
+- The cards do what their texts say. Adapter (2006): abilities come back 20% faster in the zone of a detector. Boogieman (3001): 15% faster for 20 seconds
+  after storing Data, once in 30 seconds. Academic Pirate (3006): 5% faster, too, while he carries a nucleus. Ours: that Adapter is not about the Super,
+  that the parts of the damage are added up, how far the zone of a detector reaches (25 m), that Central Excitation gets
   a stack for each enemy defeated while a quest is active, and that an "overshield" fills up the shield. Those about Lightbearers (2001 to 2008 but 2006) have
   nothing to do here.
 
@@ -204,11 +206,11 @@ all the same.
 - The other fireteams, and so the ranking: he is always first.
 - On the big map only the gates are to be seen, although the list on the left knows the detector.
 - The shield that a golden quest gives, and the walls around a detector.
-- What is special about the Ogre.
+- Whether the four distant balls belong to the Ogre fight and how they were used.
 - Three of the events for a whole match: Proliferating Echoes and Close Range Support are about other players, and for Lockdown nothing says which
   half of the map is closed. That there is less heavy ammunition elsewhere during the Ammo Emissary.
 - The server now sends the selected deck's passive `TroveCardData.addSkills` records during ordinary matches.
   It removes them on exit or deck changes and leaves weapon slots alone. The client effects still need verification,
   including whether they stack with the existing server effects.
-- The cards Adapter, Boogieman, Group Work and half of Academic Pirate: abilities that charge faster, running faster, coming back sooner. Weekly challenges that
-  want friends or other players are left out.
+- The card Group Work (3004): one second less until he is back. Here the server lets him wait for nothing: he is back when the client asks. Weekly
+  challenges that want friends or other players are left out.
