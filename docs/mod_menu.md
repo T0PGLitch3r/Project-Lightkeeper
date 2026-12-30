@@ -57,6 +57,12 @@ first tap (the second one takes it). They are the game's own icons, loaded by th
 
 The changes go the way of the game's own inventory, so the game shows them everywhere. The names come from the client, which writes them down once.
 
+### Maps that are not there
+
+*Places* and *Activities* only show maps whose files your copy of the game has. The tables name 44 more, tests of the developers whose files were never released, and
+the client goes back to the title screen when it is sent to a map without files. When it logs in, it says which ones it lacks (`Space.UploadNonexistentMap`,
+`GateSession.no_maps`). If a released map is among them, because its pack was not downloaded, the page says so.
+
 ### When something does not run
 
 The half in the client answers the server (`Mods.answered`): that it runs, or what went wrong. Without an answer it is sent again, up to 8 times, and the page *Move*

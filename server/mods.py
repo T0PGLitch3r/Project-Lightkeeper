@@ -118,6 +118,19 @@ def called(space):
     return word(data.get("name")) or clean(data.get("alias", space))
 
 
+UNRELEASED = {"test", "scenetest", "not_publish"}  # SpaceData.packageTags of the developers' maps: no copy of the game has their files
+
+
+def there(space, missing=()):
+    """Whether the files of a map are there. Without them the client goes back to the title screen (PlayerAvatar.TeleportIn).
+    missing: the maps that this copy does not have, as the client says when it logs in (Space.UploadNonexistentMap)."""
+    place = spaces().get(str(space), {})
+    tags = {str(tag) for tag in place.get("packageTags") or ()}
+    if place.get("notPublished"):
+        return False
+    return int(space) not in missing and (not tags or bool(tags - UNRELEASED))
+
+
 def group(number, place):
     if place.get("isDestination"):
         return 0, "Open world"
@@ -330,6 +343,8 @@ class Mods:
         here = spot["space"] == s.spaceno and (spot.get("dungeon") or None) == (s.dungeon or None)
         if s.beginner and not here:
             return tell(FIRST)
+        if not here and not self.there(spot["space"]):
+            return None
         if back:
             self.before = self.spot()
         if here:
@@ -340,6 +355,13 @@ class Mods:
         else:
             self.leave()
             s.enter_space(spot["space"], list(spot["position"]), spot["yaw"])
+
+    def there(self, space):
+        """Whether he can go to that map. If not, he is told."""
+        if there(space, self.session.no_maps):
+            return True
+        tell(f"{called(space)} is not in your game files")
+        return False
 
     def leave(self):
         """Out of an activity, if he is in one."""
@@ -356,6 +378,8 @@ class Mods:
             return tell(FIRST)
         if position is None:
             *position, yaw = spaces()[str(space)]["location"][0][:4]
+        if not self.there(space):
+            return None
         tell(f"On the way to {name or called(space)}")
         self.go({"space": space, "position": position, "yaw": yaw})
 
@@ -371,6 +395,8 @@ class Mods:
         kind, name, _, _, dungeon = next(thing for thing in activities() if thing[3] == gameplay)
         if s.beginner:
             return tell(FIRST)
+        if not self.there(dungeons()[str(dungeon)]["spaceno"]):
+            return None
         rules, here = tables()("ActivityRuleData")[str(gameplay)], self.spot()
         try:
             known = rules["gameplayType"] in MISSIONS or s.nine.known(gameplay) or s.race.known(gameplay) or s.strikes.known(gameplay)
@@ -655,8 +681,12 @@ class Mods:
         first()
         if not book():
             add("note", "The names come when you are in the game for a few seconds.")
+        if lost := sum(there(number) and not there(number, self.session.no_maps) for *_, number in places()):
+            add("note", f"{lost} more maps are left out: your copy of the game does not have their files.")
         place = None
         for _, title, name, hint, number in places():
+            if not there(number, self.session.no_maps):
+                continue
             if title != place:
                 add("head", place := title)
             add("go", f"place_{number}", name, hint)
@@ -664,7 +694,9 @@ class Mods:
         add("search", keys("Type to search the activities", "Search the activities"))
         first()
         place = None
-        for kind, name, hint, gameplay, _ in activities():
+        for kind, name, hint, gameplay, dungeon in activities():
+            if not there(dungeons()[str(dungeon)]["spaceno"], self.session.no_maps):
+                continue
             if kind != place:
                 add("head", place := kind)
             add("go", f"play_{gameplay}", name, hint)

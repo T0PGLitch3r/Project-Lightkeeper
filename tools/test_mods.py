@@ -66,4 +66,34 @@ for _ in range(10):
             me.work(name, timed)
 check("a job that fails does not stop the mods", len(ran), 10)
 check("and is told once", sum("made up" in line for line in me.lines), 1)
+
+# only maps whose files are there: the client goes back to the title without them
+me = player()
+me.enter_space = lambda space, *rest: me.went.append(space)
+me.enter_dungeon = lambda dungeon, *rest: me.went.append(dungeon)
+me.avatar["login_step"] = 30
+me.log = me.lines.append
+
+
+def listed():
+    lines = [line.split("|") for line in me.mods.menu().splitlines()]
+    return [int(line[1][6:]) for line in lines if line[0] == "go" and line[1].startswith("place_")], [int(line[1][5:]) for line in lines if line[0] == "go" and line[1].startswith("play_")]
+
+
+maps, plays = listed()
+check("no map of the developers is in the menu", [number for number in maps if set(mods.spaces()[str(number)].get("packageTags") or ()) & mods.UNRELEASED] == [], True)
+check("the others are", len(maps) > 120 and 1002 in maps, True)
+me.mods.change("place_4003", "press")
+me.mods.go({"space": 9919, "position": [0, 0, 0], "yaw": 0.0})
+check("and none is gone to", me.went == [] and "not in your game files" in mods.SAID["text"], True)
+me.mods.change("place_1002", "press")
+check("a map that is there", me.went == [1002], True)
+me.cs_Space__UploadNonexistentMap(b"", [int(number) for number, place in mods.spaces().items() if "dest1" in (place.get("packageTags") or ())])
+fewer, less = listed()
+check("a copy without a pack does not show its maps", 1002 not in fewer and 1001 in fewer and set(fewer) < set(maps) and set(less) < set(plays), True)
+check("and the menu says so", "more maps are left out" in me.mods.menu(), True)
+me.mods.change("place_1002", "press")
+check("nor goes there", len(me.went), 1)
+me.cs_Space__UploadNonexistentMap(b"", [])
+check("with a whole copy all released ones are there", listed()[0] == maps, True)
 done()

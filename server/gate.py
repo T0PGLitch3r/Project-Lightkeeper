@@ -398,6 +398,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.conditions = conditions.Conditions(self)
         self.mods = mods.Mods(self)
         self.loadouts = loadouts.Loadouts(self)
+        self.no_maps = set()  # maps that this copy of the game does not have (cs_Space__UploadNonexistentMap)
         self.failed = {}  # what a job said when it failed, and how often (work)
         self.prologue_init()
         self.avatar_id = None  # the player
@@ -912,6 +913,10 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
             self.enter_space(to["transportSpace"], to.get("transportPosition", to["Position"])[:3], to.get("transportYaw", 0.0))
         else:
             self.log(f"fast travel to {pin}: no such place in runtime/tables/DestinationMapData.json (tools/tables.py)")
+
+    def cs_Space__UploadNonexistentMap(self, eid, maps):
+        """Which maps this copy of the game has no files for. Sent to one of them, the client goes back to the title screen."""
+        self.no_maps = {int(number) for number in maps}
 
     def cs_Space__OnTeleportDone(self, eid, *rest):
         """The player stands in the new space, after the login too, or in another spot of the same one."""
