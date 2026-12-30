@@ -65,7 +65,7 @@ static bool gdip(void) {
 // ---- what is in the menu ----
 enum kind { HEAD, NOTE, INFO, TOGGLE, BUTTON, SLIDER, SEARCH, GO };
 typedef struct { enum kind kind; int page; char id[64]; wchar_t label[96], hint[192]; float v, lo, hi, step; wchar_t unit[8]; } row;
-enum { PAGES = 8 };
+enum { PAGES = 10 };
 typedef struct { int pages, n; wchar_t page[PAGES][24]; wchar_t hud[600], say[200]; int said; row *rows; } model;
 static model *g_model;
 
@@ -286,7 +286,7 @@ static void draw_menu(void) {
     if (!g_model || !g_model->pages) { text(L"Waiting for the offline server...", (rectf){ 0, 0, w, h }, 14, false, MUTED, 1); return; }
     for (int k = 0; k < g_model->pages; k++) {
         rectf t = tab(k);
-        text(g_model->page[k], t, g_model->pages > 6 ? 11.5f : 13.5f, true, k == g_page ? TEXT : MUTED, 1);
+        text(g_model->page[k], t, g_model->pages > 8 ? 10.5f : g_model->pages > 6 ? 11.5f : 13.5f, true, k == g_page ? TEXT : MUTED, 1);
         if (k == g_page) round_((rectf){ t.x + 10, t.y + t.h - 5, t.w - 20, 3 }, 1.5f, BLUE, 0);
     }
     rectf v = view();

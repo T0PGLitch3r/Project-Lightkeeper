@@ -13,6 +13,7 @@ NOTHING = os.path.join("runtime", "nothing")
 
 def main():
     import drserver
+    import emotes
     import mods
     import pages
     import store
@@ -21,6 +22,7 @@ def main():
     mods.FRESH_NAMES, mods.LOADED = "/sdcard/lightkeeper_names.json", "/sdcard/lightkeeper_world.json"
     store.WARES = "/sdcard/lightkeeper_store.json"
     mods.TOUCH = True
+    emotes.Emotes.folder = "/sdcard/Lightkeeper/emotes"
     mods.START["whole"] = mods.STATE["whole"] = 0  # a whole map may take more memory than a phone has
     mods.ROOM = {"spare": 800 << 10, "least": 500 << 10}
     pages.attach()

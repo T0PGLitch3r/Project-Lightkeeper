@@ -32,7 +32,7 @@ def _install():
     mem = {"player": None, "flying": False, "fov": False, "speed": False, "size": 1.0, "slow": 0.0, "errors": 0, "swing": 0.0, "glide": None,
            "ground": 0.0, "open": False, "over": False,
            "visit": None, "full": False, "held": {}, "leaving": {}, "left": {}, "spots": {}, "swap": 0.0, "tidied": 0.0, "skipped": set(), "world": 0.0, "checked": 0.0, "told": None, "frame": 0.0, "last": 0.0,
-           "shop": None, "free": None, "swapped": [], "ride": None, "keys": None, "shown": 0.0, "pictures": None}
+           "shop": None, "free": None, "swapped": [], "ride": None, "keys": None, "shown": 0.0, "pictures": None, "emote": None, "way": None}
     want.update(before)
     V = MType.Vector3
 
@@ -729,7 +729,367 @@ def _install():
             x += small + gap
         scene.addChild(panel, 990)
 
-    DO = {"hop": hop, "names": lambda p, *what: names(*what), "show": show}
+    # ---- emotes of the player's own (server/emotes.py) ----
+    TURNED = MType.Matrix4x3  # rows: where the x, y and z of a bone point
+
+    def matrix(x, y, z, at=None):
+        m = TURNED()
+        m.x_axis, m.y_axis, m.z_axis = V(*x), V(*y), V(*z)
+        m.translation = V(at.x, at.y, at.z) if at is not None else V(0.0, 0.0, 0.0)
+        return m
+
+    def rows_of(m):
+        return [(v.x, v.y, v.z) for v in (m.x_axis, m.y_axis, m.z_axis)]
+
+    def flipped(m):
+        """The inverse of a turn, without the place."""
+        a, b, c = rows_of(m)
+        return matrix((a[0], b[0], c[0]), (a[1], b[1], c[1]), (a[2], b[2], c[2]))
+
+    def dot(a, b):
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+    def crossed(a, b):
+        return a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
+
+    def unit(a, other=(1.0, 0.0, 0.0)):
+        size = dot(a, a) ** 0.5
+        return (a[0] / size, a[1] / size, a[2] / size) if size > 1e-6 else other
+
+    def framed(along, front):
+        """Three directions at right angles: along the bone, its front, and the third one."""
+        along = unit(along)
+        much = dot(front, along)
+        front = unit((front[0] - much * along[0], front[1] - much * along[1], front[2] - much * along[2]), (along[1], along[2], along[0]))
+        return along, front, crossed(along, front)
+
+    def nearest(v):
+        """The axis that is closest to it."""
+        n = max((0, 1, 2), key=lambda k: abs(v[k]))
+        return tuple((1.0 if v[k] > 0 else -1.0) if k == n else 0.0 for k in (0, 1, 2))
+
+    def skeleton(p):
+        """What the bones of the character are called, and which is which: {ours: number}. By name where that is clear, else by what hangs on what."""
+        import re
+        actor = p.instance.Skeleton
+        names, above = [str(n) for n in actor.GetPoseBones()], [int(n) for n in actor.GetPoseBoneParentIds()]
+        low = [n.lower() for n in names]
+
+        def one(*patterns):
+            for pattern in patterns:
+                for n, name in enumerate(low):
+                    if re.fullmatch(pattern, name):
+                        return n
+            return None
+
+        def chain(n):
+            found = []
+            while n is not None and 0 <= n < len(above) and n not in found:
+                found.append(n)
+                n = above[n]
+            return found
+        extra = re.compile("twist|roll|null|helper|corr|ik|fix|cloth|dyn")
+        got = {"pelvis": one("b_pelvis", ".*pelvis", ".*hips?"), "head": one("b_head", ".*[ _]head", "head")}
+        if got["pelvis"] is None or got["head"] is None:
+            raise ValueError("no pelvis or head: " + ", ".join(names[:40]))
+        trunk = chain(got["head"])
+        middle = [n for n in trunk[1:trunk.index(got["pelvis"])] if not extra.search(low[n])] if got["pelvis"] in trunk else \
+            [n for n in trunk[1:] if "spine" in low[n]]
+        necks = [n for n in middle if "neck" in low[n]]
+        got["necks"] = necks
+        got["spines"] = [n for n in middle if n not in necks][::-1]
+        for side, word in ("l", "(l|left)"), ("r", "(r|right)"):
+            hand, foot = one(f"b_{side}_hand", f".*[ _]{word}[ _]?hand"), one(f"b_{side}_foot", f".*[ _]{word}[ _]?foot")
+            if hand is None or foot is None:
+                raise ValueError("no hand or foot: " + ", ".join(names[:60]))
+            arm = [n for n in chain(hand)[1:] if n not in trunk and not extra.search(low[n])]
+            leg = [n for n in chain(foot)[1:] if n not in trunk and not extra.search(low[n])]
+            if len(arm) < 2 or len(leg) < 2:
+                raise ValueError(f"arm {[names[n] for n in arm]}, leg {[names[n] for n in leg]}")
+            got.update({f"{side}_hand": hand, f"{side}_fore": arm[0], f"{side}_upper": arm[1], f"{side}_foot": foot, f"{side}_calf": leg[0], f"{side}_thigh": leg[1]})
+            if len(arm) > 2:
+                got[f"{side}_clav"] = arm[2]
+            toe = [n for n in range(len(above)) if above[n] == foot and re.search("toe|ball", low[n]) and not extra.search(low[n])]
+            if toe:
+                got[f"{side}_toe"] = toe[0]
+            for finger in "index", "pinky", "middle":
+                there = [n for n in range(len(above)) if re.search(finger, low[n]) and hand in chain(n)]
+                if there:
+                    got[f"{side}_{finger}"] = min(there, key=lambda n: len(chain(n)))
+        return names, above, got
+
+    def standing(p, names):
+        """Where the bones are now, as seen by the character: {number: matrix}."""
+        actor, found = p.instance.Skeleton, {}
+        whole = p.instance.Transform
+        for n, name in enumerate(names):
+            found[n] = actor.GetBoneTransform(name)
+        return found, whole
+
+    def seen_from(found, whole, pelvis):
+        """The same, if the game has told where they are in the world."""
+        a, b = found[pelvis].translation, whole.translation
+        away = ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2) ** 0.5
+        if away < 3.0 and (b.x ** 2 + b.y ** 2 + b.z ** 2) ** 0.5 > 6.0:
+            back = whole.inverse
+            return {n: m * back for n, m in found.items()}
+        return found
+
+    def facing(got, now):
+        """For each of our bones, its own axes that point along it, to its front and to the third side; and left, up and forward of the character."""
+        def spot(n):
+            v = now[n].translation
+            return v.x, v.y, v.z
+
+        def way(a, b):
+            a, b = spot(a), spot(b)
+            return b[0] - a[0], b[1] - a[1], b[2] - a[2]
+        up = nearest(way(got["pelvis"], got["head"]))
+        left = way(got["r_thigh"], got["l_thigh"])
+        left = nearest(tuple(0.0 if up[k] else left[k] for k in (0, 1, 2)))
+        ahead = [0.0, 0.0, 0.0]
+        for side in "lr":
+            step = way(got[f"{side}_foot"], got[f"{side}_toe"]) if f"{side}_toe" in got else (0.0, 0.0, 0.0)
+            bend = way(got[f"{side}_thigh"], got[f"{side}_calf"])
+            whole_leg = way(got[f"{side}_thigh"], got[f"{side}_foot"])
+            much = dot(bend, whole_leg) / max(1e-6, dot(whole_leg, whole_leg))
+            for k in (0, 1, 2):  # the toes and the knees are in front
+                ahead[k] += step[k] + bend[k] - much * whole_leg[k]
+        forward = nearest(tuple(0.0 if up[k] or left[k] else ahead[k] for k in (0, 1, 2)))
+        axes = {}
+
+        def learn(bone, n, along, front):
+            to = rows_of(now[n])
+
+            def own(v):
+                return tuple(dot(v, row) for row in to)
+            along, front = unit(own(along)), unit(own(front))
+            if max(abs(v) for v in along) > 0.985:  # most bones lie along one of their axes
+                along = nearest(along)
+                front = nearest(tuple(0.0 if along[k] else front[k] for k in (0, 1, 2)))
+            axes[bone] = n, framed(along, front)
+        learn("pelvis", got["pelvis"], up, forward)
+        for k, n in enumerate(got["spines"]):
+            learn(f"spines{k}", n, up, forward)
+        for k, n in enumerate(got["necks"]):
+            learn(f"necks{k}", n, up, forward)
+        learn("head", got["head"], up, forward)
+        for side in "lr":
+            if f"{side}_clav" in got:
+                learn(f"{side}_clav", got[f"{side}_clav"], way(got[f"{side}_clav"], got[f"{side}_upper"]), forward)
+            for a, b, c, sign in ("upper", "fore", "hand", 1.0), ("thigh", "calf", "foot", -1.0):
+                one, two = unit(way(got[f"{side}_{a}"], got[f"{side}_{b}"])), unit(way(got[f"{side}_{b}"], got[f"{side}_{c}"]))
+                much = dot(one, two)
+                bent = tuple(sign * (two[k] - much * one[k]) for k in (0, 1, 2))
+                if dot(bent, bent) < 0.0225:  # straight: it does not say which way it bends
+                    bent = forward
+                hinge = crossed(one, bent)
+                learn(f"{side}_{a}", got[f"{side}_{a}"], one, bent)
+                learn(f"{side}_{b}", got[f"{side}_{b}"], two, crossed(hinge, two))
+            fore = way(got[f"{side}_fore"], got[f"{side}_hand"])
+            along = way(got[f"{side}_hand"], got[f"{side}_middle"]) if f"{side}_middle" in got else fore
+            front = way(got[f"{side}_pinky"], got[f"{side}_index"]) if f"{side}_pinky" in got and f"{side}_index" in got else forward
+            learn(f"{side}_hand", got[f"{side}_hand"], along, front)
+            step = way(got[f"{side}_foot"], got[f"{side}_toe"]) if f"{side}_toe" in got else forward
+            learn(f"{side}_foot", got[f"{side}_foot"], step, up)
+            if f"{side}_toe" in got:
+                learn(f"{side}_toe", got[f"{side}_toe"], step, up)
+        return axes, (left, up, forward)
+
+    def locals_of(now, above, which):
+        return {n: now[n] * now[above[n]].inverse if above[n] in now else now[n] for n in which}
+
+    # What the game may do with a change to a bone (`change`), whose place to its parent was `was`; the other way round it is `needed`
+    WAYS = {"set": (lambda change, was: change, lambda goal, was: goal),
+            "before": (lambda change, was: change * was, lambda goal, was: goal * was.inverse),
+            "after": (lambda change, was: was * change, lambda goal, was: was.inverse * goal)}
+
+    def turned_off(a, b):
+        return max(abs(x - y) for one, two in zip(rows_of(a), rows_of(b)) for x, y in zip(one, two))
+
+    def moved_off(a, b):
+        """The same for their places, in parts of the length of the bone, at most 1."""
+        a, b = a.translation, b.translation
+        long = (b.x ** 2 + b.y ** 2 + b.z ** 2) ** 0.5
+        return min(1.0, ((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2) ** 0.5 / max(0.01, long))
+
+    def emote_report(e, **more):
+        """For whoever has to find out why it looks wrong: a file next to the log."""
+        try:
+            book = {"names": e.get("names"), "above": e.get("above"), "got": e.get("got"), "way": mem["way"],
+                    "axes": {k: [n, a] for k, (n, a) in e.get("axes", {}).items()}, "self": e.get("self"),
+                    "pose": {n: rows_of(m) + [(m.translation.x, m.translation.y, m.translation.z)] for n, m in e.get("base", {}).items()}}
+            book.update(more)
+            save("/sdcard/lightkeeper_emote_report.json", json.dumps(book))
+        except BaseException:  # noqa: BLE001
+            pass
+
+    def emote(p, path):
+        """Begins with the one in that file; without a file: ends."""
+        settle()
+        if not path or p is None:
+            return
+        import struct
+        f = open(path, "rb")
+        data = f.read()
+        f.close()
+        fps, frames, loop, bones = struct.unpack_from("<f3I", data, 8)
+        line = struct.Struct("<%dh" % (3 + 6 * bones))
+        if data[:5] != b"LKEM1" or len(data) < 24 + frames * line.size:
+            raise ValueError("the file of the emote is not whole")
+        mem["emote"] = {"data": data, "line": line, "fps": fps, "frames": frames, "loop": loop, "player": p, "state": "look", "since": time.time(), "tries": 0}
+
+    def settle():
+        """The character moves by himself again."""
+        e, mem["emote"] = mem["emote"], None
+        if e and e.get("modifier") is not None:
+            try:
+                e["modifier"].RemoveAll()
+                if e.get("before") is not None:
+                    e["actor"].SetPoseModifier(e["before"])
+            except BaseException:  # noqa: BLE001
+                note("emote ends")
+
+    ORDER = ("pelvis", "spine0", "spine1", "spine2", "spine3", "neck", "head") + tuple(
+        side + "_" + bone for side in "lr" for bone in ("clav", "upper", "fore", "hand", "thigh", "calf", "foot", "toe"))
+
+    def dance(p, now):
+        """One frame of it."""
+        e = mem["emote"]
+        if not e:
+            return
+        actor = p.instance.Skeleton
+        if actor is None:
+            answer(emote="Your character is not there yet. Try again in a moment")
+            return settle()
+        if p is not e["player"] or e.get("actor", actor) is not actor and e["state"] != "look":
+            return settle()
+        try:
+            if e["state"] == "look":
+                import MCharacter
+                import MObject
+                e["actor"] = actor
+                e["names"], e["above"], e["got"] = skeleton(p)
+                if not mem["way"]:
+                    for name in e["names"]:
+                        MCharacter.RegisterLocalPoseModifierBoneName(name)
+                found, whole = standing(p, e["names"])
+                e["base"] = seen_from(found, whole, e["got"]["pelvis"])
+                e["axes"], e["self"] = facing(e["got"], e["base"])
+                e["place"] = p.instance.Translation
+                e["was"] = locals_of(e["base"], e["above"], range(len(e["names"])))
+                e["before"] = actor.GetPoseModifier()
+                e["modifier"] = MObject.CreateObject("LocalPoseModifier")
+                actor.SetPoseModifier(e["modifier"])
+                e.update(state="try" if mem["way"] is None else "play", since=now, count=0)
+                if e["state"] == "try":  # nobody has written down what the game does with a change: so one bone is moved, to see it
+                    # One that lies much turned to its parent: with a straight one, the ways differ only in the place
+                    n = e["bone"] = max((e["got"][f"{side}_{bone}"] for side in "lr" for bone in ("fore", "upper", "calf", "thigh")),
+                                        key=lambda n: round(min(1.0, turned_off(e["was"][n], TURNED())), 1))
+                    e["test"] = matrix((0.8253, 0.4755, -0.3047), (-0.3047, 0.8253, 0.4755), (0.4755, -0.3047, 0.8253), e["was"][n].translation)
+                    e["modifier"].SetBoneModifier(e["names"][n], e["test"])
+                return None
+            if e["state"] == "try":
+                e["count"] += 1
+                if e["count"] < 5:
+                    return None
+                found, whole = standing(p, e["names"])
+                n = e["bone"]
+                seen = locals_of(seen_from(found, whole, e["got"]["pelvis"]), e["above"], [n])[n]
+                off = {name: round(turned_off(seen, how[0](e["test"], e["was"][n])), 3) for name, how in WAYS.items()}
+                still = round(turned_off(seen, e["was"][n]), 3)
+                sure = {name: off[name] + 0.3 * moved_off(seen, how[0](e["test"], e["was"][n])) for name, how in WAYS.items()}
+                best = min(sure, key=sure.get)
+                e["modifier"].RemoveAll()
+                if off[best] < 0.2 and still > 0.2:
+                    mem["way"] = best
+                    emote_report(e, off=off, still=still)
+                    e.update(state="play", since=now)
+                    return None
+                e["tries"] += 1
+                if e["tries"] < 3:
+                    e.update(state="look")
+                    if e["before"] is not None:
+                        actor.SetPoseModifier(e["before"])
+                    return None
+                emote_report(e, off=off, still=still)
+                answer(emote="The game did not move the way it should. Please send lightkeeper_emote_report.json", detail=str((off, still)))
+                return settle()
+            here, there = p.instance.Translation, e["place"]
+            if (here.x - there.x) ** 2 + (here.z - there.z) ** 2 > 0.16 or abs(here.y - there.y) > 0.6:
+                return settle()
+            play(e, now)
+        except BaseException:
+            settle()
+            answer(emote="That did not work. The log says why")
+            raise
+
+    def play(e, now):
+        at = (now - e["since"]) * e["fps"]
+        last = e["frames"] - 1
+        if at > last:
+            around = max(1, last - e["loop"])
+            at = e["loop"] + (at - e["loop"]) % around
+        first = min(int(at), last - 1)
+        part = at - first
+        a, b = (e["line"].unpack_from(e["data"], 24 + e["line"].size * n) for n in (first, first + 1))
+        blend = min(1.0, (now - e["since"]) / 0.3)
+        numbers = [(x + (y - x) * part) / 16384.0 for x, y in zip(a, b)]
+        left, up, forward = e["self"]
+
+        def world(k):
+            x, y, z = numbers[k:k + 3]
+            return tuple(x * left[i] + y * up[i] + z * forward[i] for i in (0, 1, 2))
+
+        def goal(name):
+            k = 3 + 6 * ORDER.index(name)
+            return world(k), world(k + 3)
+        spines, necks, goals = e["got"]["spines"], e["got"]["necks"], {}
+        for bone, (n, own) in e["axes"].items():
+            if bone.startswith("spines"):
+                k = int(bone[6:]) / max(1, len(spines) - 1) * 3 if len(spines) > 1 else 3.0
+                one, two, much = goal("spine%d" % int(k)), goal("spine%d" % min(3, int(k) + 1)), k - int(k)
+                way = tuple(tuple(x + (y - x) * much for x, y in zip(u, v)) for u, v in zip(one, two))
+            else:
+                way = goal("neck" if bone.startswith("necks") else bone)
+            goals[n] = own, way
+        base, was, above, done, change = e["base"], e["was"], e["above"], {}, WAYS[mem["way"]][1]
+        hip = e["got"]["pelvis"]
+        tall = abs(dot(tuple((base[hip].translation.x - base[e["got"]["l_foot"]].translation.x, base[hip].translation.y - base[e["got"]["l_foot"]].translation.y,
+                              base[hip].translation.z - base[e["got"]["l_foot"]].translation.z)), up))
+
+        def place(n):
+            """Where this bone is now, with all that it hangs on."""
+            if n in done:
+                return done[n]
+            parent = above[n]
+            over = place(parent) if parent in base else None
+            if n not in goals:
+                done[n] = was[n] * over if over is not None else was[n]
+                return done[n]
+            own, (along, front) = goals[n]
+            if blend < 1.0:
+                m = rows_of(base[n])
+                old = [tuple(sum(v[i] * m[i][k] for i in (0, 1, 2)) for k in (0, 1, 2)) for v in own[:2]]
+                along = tuple(x + (y - x) * blend for x, y in zip(old[0], along))
+                front = tuple(x + (y - x) * blend for x, y in zip(old[1], front))
+            turned = flipped(matrix(*own)) * matrix(*framed(along, front))
+            local = turned * flipped(over) if over is not None else turned
+            t = was[n].translation
+            local.translation = V(t.x, t.y, t.z)
+            if n == hip:
+                moved = world(0)
+                moved = V(*(v * 2.0 * tall * blend for v in moved))
+                if over is not None:
+                    moved = flipped(over).transform_v(moved)
+                local.translation = V(t.x + moved.x, t.y + moved.y, t.z + moved.z)
+            done[n] = local * over if over is not None else local
+            e["modifier"].SetBoneModifier(e["names"][n], change(local, was[n]))
+            return done[n]
+        for n in goals:
+            place(n)
+
+    DO = {"hop": hop, "names": lambda p, *what: names(*what), "show": show, "emote": emote}
 
     # ---- ten or a hundred times a second ----
     def step(dt=0.0):
@@ -749,7 +1109,7 @@ def _install():
         mem["last"] = now
         if p is not mem["player"]:  # another character, or he has come back
             mem.update(player=p, flying=False, size=0.0 if want["size"] != 1.0 else 1.0, glide=None, swing=0.0)
-        for what, how in (("fly", lambda: fly(p, dt)), ("size", lambda: grow(p)), ("skate", lambda: glide(p, now))):
+        for what, how in (("fly", lambda: fly(p, dt)), ("size", lambda: grow(p)), ("skate", lambda: glide(p, now)), ("emote", lambda: dance(p, now))):
             try:
                 how()
             except BaseException:  # noqa: BLE001
@@ -767,6 +1127,7 @@ def _install():
         """Everything as it was."""
         want.update(fly=0, noclip=0, speed=1.0, fovon=0, size=1.0, skate=0, noturn=0, whole=0, free=0, ride=0)
         p = G.Player
+        settle()
         if p is not None:
             for how in (lambda: fly(p, 0.0), clock, lambda: view(p), lambda: grow(p), lambda: glide(p, time.time()), lambda: borders(p),
                         lambda: scenery(p, time.time()), lambda: store(p), lambda: ride(p)):

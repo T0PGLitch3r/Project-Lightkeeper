@@ -17,6 +17,7 @@
 !/toolchain/
 !/android/
 !/setup/
+!/emotes/
 !/*.bat
 /toolchain/*
 !/toolchain/env.ps1
@@ -39,3 +40,6 @@ __pycache__/
 # the key that signs the Android app: whoever has it can sign updates
 *.keystore
 *.jks
+# what a player puts there is his own
+/emotes/*
+!/emotes/README.txt

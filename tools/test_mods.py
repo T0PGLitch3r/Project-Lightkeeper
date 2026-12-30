@@ -96,4 +96,12 @@ me.mods.change("place_1002", "press")
 check("nor goes there", len(me.went), 1)
 me.cs_Space__UploadNonexistentMap(b"", [])
 check("with a whole copy all released ones are there", listed()[0] == maps, True)
+
+# the client's half is one big function: a second function of the same name would take the place of the first
+import ast  # noqa: E402
+import collections  # noqa: E402
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "client", "mods.py"), encoding="utf-8") as f:
+    parts = next(part for part in ast.parse(f.read()).body if getattr(part, "name", "") == "_install").body
+names = collections.Counter(part.name for part in parts if isinstance(part, ast.FunctionDef))
+check("no name twice in the client's half", [name for name, times in names.items() if times > 1] == [], True)
 done()

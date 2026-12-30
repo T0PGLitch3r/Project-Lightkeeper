@@ -305,6 +305,9 @@ class Mods:
             if not self.alive:
                 self.session.log("mods: they run inside the game")
             self.alive = True
+        if said.get("emote"):
+            self.session.emotes.now = said["emote"]
+            self.session.log(f"emotes: {said['emote']} {said.get('detail', '')}")
         if said.get("error"):
             self.wrong = said["error"].strip().splitlines()[-1]
             self.session.log(f"mods: inside the game: {said['error']}")
@@ -470,6 +473,8 @@ class Mods:
         what, _, rest = name.partition("_")
         if what == "lo":
             return self.session.loadouts.change(rest, value)
+        if what == "em":
+            return self.session.emotes.change(rest)
         if name == "look":  # the line that he is on in the menu
             self.session.loadouts.look(value)
         elif name == "reset":
@@ -655,6 +660,7 @@ class Mods:
             add("go", f"sword_{item}", title, "")
         add("page", "Loadout")
         s.loadouts.rows(add)
+        s.emotes.rows(add)
         add("page", "Teleport")
         first()
         add("button", "save", "Save this spot", keys("F5"))

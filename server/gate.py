@@ -72,6 +72,7 @@ import legacy
 import leviathan
 import mail
 import missions
+import emotes
 import loadouts
 import mods
 import nine
@@ -398,6 +399,7 @@ class GateSession(prologue.Prologue, quests.Handlers, handbook.Handlers, season.
         self.conditions = conditions.Conditions(self)
         self.mods = mods.Mods(self)
         self.loadouts = loadouts.Loadouts(self)
+        self.emotes = emotes.Emotes(self)
         self.no_maps = set()  # maps that this copy of the game does not have (cs_Space__UploadNonexistentMap)
         self.failed = {}  # what a job said when it failed, and how often (work)
         self.prologue_init()
