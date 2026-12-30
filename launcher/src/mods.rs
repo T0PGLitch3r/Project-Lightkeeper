@@ -55,8 +55,9 @@ pub enum Problem {
     NotAMod,
     /// For another program, or for a later version of this one
     Unknown,
-    /// A mod menu, or the emotes, that belong to another version of this program, or that somebody has changed
-    OtherVersion,
+    /// A mod menu, or the emotes, that do not go with this program, or that somebody has changed
+    TooOld,
+    TooNew,
     NotThisMenu,
     /// The loader would not take the model
     Damaged,

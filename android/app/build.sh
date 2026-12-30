@@ -11,6 +11,11 @@ javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/classes $(find java/sr
 dalvik-exchange --dex --min-sdk-version=26 --output=$W/apk/classes.dex $W/classes
 cp $WORK/srv/python.zip $W/assets/
 cp server/{phone,pages}.py server/{settings,graphics}.json $W/srv/; cp server/settings.json $W/assets/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/
+# the mods are signed with the key of the app, and the server gets its public half
+K=${LK_KEYSTORE:-$WORK/own.keystore}; export LK_KEYSTORE_PASS=${LK_KEYSTORE_PASS:-lightkeeper}
+[ -e $K ] || keytool -genkeypair -keystore $K -storepass "$LK_KEYSTORE_PASS" -keypass "$LK_KEYSTORE_PASS" -alias app -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Lightkeeper own build" 2>/dev/null
+(umask 077; openssl pkcs12 -in $K -passin env:LK_KEYSTORE_PASS -nocerts -nodes 2>/dev/null | openssl rsa -out $W/key.pem 2>/dev/null)
+export LK_MOD_KEY=$(python3 -I $ROOT/tools/sign_mod.py $W/key.pem)
 python3 -I $ROOT/tools/split_menu.py $W/srv/server $W/mods  # each mod is a file of its own
 cp $ROOT/LICENSE $ROOT/NOTICE.md $W/srv/
 (cd $W/srv; zip -q -r $W/assets/server.zip .)
@@ -24,15 +29,13 @@ for p in arm64:arm64-v8a x86_64:x86_64; do
   $LLVM/llvm-strip --strip-debug $W/apk/lib/${p##*:}/liblightkeeper.so
 done
 (cd $W/apk; zip -q -r $W/a.apk classes.dex lib)
-K=${LK_KEYSTORE:-$WORK/own.keystore}; export LK_KEYSTORE_PASS=${LK_KEYSTORE_PASS:-lightkeeper}
-[ -e $K ] || keytool -genkeypair -keystore $K -storepass "$LK_KEYSTORE_PASS" -keypass "$LK_KEYSTORE_PASS" -alias app -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Lightkeeper own build" 2>/dev/null
 zipalign -f 4 $W/a.apk $W/b.apk
 apksigner sign --ks $K --ks-pass env:LK_KEYSTORE_PASS --min-sdk-version 30 --v2-signing-enabled true --v3-signing-enabled true --out $OUT $W/b.apk
 # ... next to the app, and signed with the same key: the app takes no other (Mod.java)
 alias=$(keytool -list -keystore $K -storepass "$LK_KEYSTORE_PASS" 2>/dev/null | grep -m1 PrivateKeyEntry | cut -d, -f1)
 MODS=
 for m in menu:mod-menu emotes:custom-emotes; do
-  Z=$(dirname $OUT)/Lightkeeper-${m##*:}.zip; MODS="$MODS $Z"; rm -f $Z; (cd $W/mods/${m%%:*}; zip -q -r $Z .)
+  Z=$(dirname $OUT)/Lightkeeper-${m##*:}.zip; MODS="$MODS $Z"; rm -f $Z; (cd $W/mods/${m%%:*}; zip -q -r -D $Z .); python3 -I $ROOT/tools/sign_mod.py $Z $W/key.pem
   jarsigner -keystore $K -storepass:env LK_KEYSTORE_PASS -digestalg SHA-256 -sigalg SHA256withRSA $Z "$alias" > /dev/null
 done
 rm -rf $W; ls -la $OUT $MODS; apksigner verify -v --min-sdk-version 30 $OUT | head -6

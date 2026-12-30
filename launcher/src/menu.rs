@@ -33,9 +33,9 @@ pub struct Menu {
     python: Option<PathBuf>,
 }
 
-/// The number behind "for", which our Json does not keep
-fn number(text: &str) -> Option<u32> {
-    let rest = text.split_once("\"for\":")?.1.trim_start();
+/// A number, which our Json does not keep
+fn number(text: &str, key: &str) -> Option<u32> {
+    let rest = text.split_once(&format!("\"{key}\":"))?.1.trim_start();
     rest[..rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len())].parse().ok()
 }
 
@@ -55,9 +55,10 @@ impl Menu {
 
     /// The version of the one that is added and goes with this server
     pub fn version(&self, which: Which) -> Option<String> {
-        let [_, zip, folder, _] = which.names();
+        let [mod_, zip, folder, _] = which.names();
         let about = self.text(&format!("{folder}/mod.json")).filter(|_| self.root.join(zip).is_file())?;
-        if number(&about)? != number(&self.text("server/menu.json")?)? {
+        let ours = self.text("server/menu.json")?;
+        if !(number(&ours, &format!("{mod_}_from"))?..=number(&ours, &format!("{mod_}_to"))?).contains(&number(&about, "api")?) {
             return None;
         }
         match Json::parse(&about)?.get("version") {
@@ -92,7 +93,8 @@ impl Menu {
             .status()?;
         match status.code() {
             Some(0) => Ok(()),
-            Some(3) => Err(Problem::OtherVersion),
+            Some(3) => Err(Problem::TooOld),
+            Some(5) => Err(Problem::TooNew),
             Some(4) => Err(Problem::NotThisMenu),
             _ => Err(io::Error::other("addmenu.py").into()),
         }
@@ -115,7 +117,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_that_of_this_version_counts() {
+    fn only_one_that_fits_counts() {
         let root = std::env::temp_dir().join("lightkeeper-menu-test");
         let _ = std::fs::remove_dir_all(&root);
         let menu = Menu::new(&root, None);
@@ -124,16 +126,16 @@ mod tests {
             std::fs::write(root.join(name), text).unwrap();
         };
         assert!(!menu.is_apart() && menu.version(Which::Menu).is_none());
-        write("server/menu.json", "{\"for\": 24, \"sha256\": \"x\"}");
+        write("server/menu.json", "{\"key\": \"x\", \"menu_from\": 1, \"menu_to\": 2, \"emotes_from\": 1, \"emotes_to\": 1}");
         assert!(menu.is_apart() && menu.version(Which::Menu).is_none());
-        write("menu/mod.json", "{\"lightkeeper\": \"menu\", \"version\": \"v2\", \"for\": 24}");
+        write("menu/mod.json", "{\"lightkeeper\": \"menu\", \"version\": \"v2\", \"api\": 2}");
         assert!(menu.version(Which::Menu).is_none(), "the zip was taken away");
         write("Lightkeeper-mod-menu.zip", "");
         assert_eq!(menu.version(Which::Menu).as_deref(), Some("v2"));
-        write("emotemod/mod.json", "{\"lightkeeper\": \"emotes\", \"version\": \"v3\", \"for\": 24}");
+        write("emotemod/mod.json", "{\"lightkeeper\": \"emotes\", \"version\": \"v3\", \"api\": 1}");
         write("Lightkeeper-custom-emotes.zip", "");
         assert_eq!(menu.versions(), [Some("v2".to_string()), Some("v3".to_string())]);
-        write("server/menu.json", "{\"for\": 25, \"sha256\": \"x\"}");
+        write("server/menu.json", "{\"key\": \"x\", \"menu_from\": 3, \"menu_to\": 4}");
         assert!(menu.version(Which::Menu).is_none());
         assert!(!Menu::is_one(&root.join("Lightkeeper-mod-menu.zip")) && menu.add(&root.join("Lightkeeper-mod-menu.zip")).is_err());
     }

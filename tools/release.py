@@ -2,13 +2,12 @@
 # last commit (not from what is changed since) and the two programs. docs/release.md says how to build those.
 #
 # FOLDER is an installation of Python 3.14 from python.org (that of this Python if left out). What the server and the tools do not need
-# is left out, and so is the mod menu: it is a file of its own, which the player adds (split_menu.py). --menu FILE makes that, too; the one
-# that android/app/build.sh makes is signed and goes with all versions. A zip with anything of the game or of a player in it is refused.
+# is left out, and so is the mod menu: it is a file of its own, which the player adds (split_menu.py), and
+# android/app/build.sh makes and signs those. A zip with anything of the game or of a player in it is refused.
 import argparse, hashlib, io, os, re, subprocess, sys, tarfile, zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import split_menu  # noqa: E402
-from split_menu import addmenu  # noqa: E402
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 PYTHON = ('python.exe', 'python3.dll', 'python314.dll', 'vcruntime140.dll', 'vcruntime140_1.dll', 'LICENSE.txt')
@@ -21,7 +20,6 @@ ap.add_argument('out')
 ap.add_argument('--loader', required=True)
 ap.add_argument('--launcher', required=True)
 ap.add_argument('--python', default=sys.base_prefix)
-ap.add_argument('--mods')
 args = ap.parse_args()
 
 
@@ -48,12 +46,8 @@ with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
     for one in tar:
         if one.isfile():
             files[one.name] = tar.extractfile(one).read()
-rest, mods = split_menu.split({name[len('server/'):]: files.pop(name) for name in list(files) if name.startswith('server/')})
+rest, _ = split_menu.split({name[len('server/'):]: files.pop(name) for name in list(files) if name.startswith('server/')})
 files.update({'server/' + name: content for name, content in rest.items()})
-if args.mods:
-    for mod, inside in mods.items():
-        with zipfile.ZipFile(os.path.join(args.mods, addmenu.MODS[mod]['zip'] + '.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
-            for name in sorted(inside): z.writestr(name, inside[name])
 ours = set(files)
 for name, path in (('lightkeeper.exe', args.launcher), ('build/loader/drloader.exe', args.loader), *(('python/' + n, p) for n, p in python())):
     with open(path, 'rb') as f:

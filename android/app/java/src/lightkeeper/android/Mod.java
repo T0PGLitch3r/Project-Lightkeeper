@@ -17,9 +17,12 @@ final class Mod {
     private final Files files;
     /** What it says it is, its folder in srv, and the file that has to be in it. */
     static final String[][] ALL = { { "menu", "menu", "mods.py" }, { "emotes", "emotemod", "emotes.py" } };
+    /** The lowest and the highest number of a mod that goes with this app, as in server/addmenu.py (docs/mods.md). */
+    private static final int[][] FITS = { { 1, 1 }, { 1, 1 } };
+    private final int[] fits;
     private final String first;
     private final File dir;
-    Mod(Files f, String[] which) { files = f; dir = new File(f.srv, which[1]); first = which[2]; }
+    Mod(Files f, String[] which) { files = f; dir = new File(f.srv, which[1]); first = which[2]; fits = FITS[Arrays.asList(ALL).indexOf(which)]; }
     static Mod of(Files f, String id) {
         for (String[] one : ALL) if (one[0].equals(id)) return new Mod(f, one);
         return null;
@@ -30,13 +33,12 @@ final class Mod {
         if (!new File(dir, first).exists()) return null;
         try { return new JSONObject(Files.read(new File(dir, "mod.json"), 1 << 16)); } catch (JSONException e) { return null; }
     }
-    private int app() throws Exception { return files.context.getPackageManager().getPackageInfo(files.context.getPackageName(), 0).versionCode; }
-    /** After an update of the app: the mod of another version does not go with its server. True: it had to go. */
+    /** -1: it is too old for this app; 1: too new; 0: right. Until v2.1 a mod had no such number. */
+    private int age(JSONObject it) { int n = it.optInt("api", 0); return n < fits[0] ? -1 : n > fits[1] ? 1 : 0; }
+    /** After an update of the app: a mod that does not go with its server. True: it had to go. */
     boolean old() {
-        try {
-            JSONObject it = there();
-            if (it == null && !dir.exists() || it != null && it.optInt("for") == app()) return false;
-        } catch (Exception e) { return false; }
+        JSONObject it = there();
+        if (it == null && !dir.exists() || it != null && age(it) == 0) return false;
         Files.delete(dir);
         return true;
     }
@@ -57,9 +59,8 @@ final class Mod {
             try { it = new JSONObject(Files.read(new File(fresh, "mod.json"), 1 << 16)); } catch (JSONException e) { throw new Wrong("That file is not a mod for Lightkeeper."); }
             Mod mod = of(files, it.optString("lightkeeper"));
             if (mod == null || !new File(fresh, mod.first).exists()) throw new Wrong("That file is not a mod for Lightkeeper.");
-            int app;
-            try { app = mod.app(); } catch (Exception e) { app = -1; }
-            if (it.optInt("for") != app) throw new Wrong("This mod is for another version of Lightkeeper. Take the one that came with this app.");
+            if (mod.age(it) < 0) throw new Wrong("This mod is too old for this Lightkeeper. Download the newest one.");
+            if (mod.age(it) > 0) throw new Wrong("This mod is too new for this Lightkeeper. Update Lightkeeper.");
             Files.delete(mod.dir);
             if (!fresh.renameTo(mod.dir)) throw new IOException(mod.dir.getName());
             return it;

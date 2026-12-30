@@ -413,11 +413,11 @@ impl<'a> Ui<'a> {
                 self.settings.osiris |= added == Added::Osiris;
                 return;
             }
-            Err(mods::Problem::OtherVersion) => self
-                .tr(
-                    "This mod is for another version of Lightkeeper. Take the one that came with this one.",
-                    "Este mod es para otra versión de Lightkeeper. Usa el que venía con esta.",
-                )
+            Err(mods::Problem::TooOld) => self
+                .tr("This mod is too old for this Lightkeeper. Download the newest one.", "Este mod es demasiado antiguo para este Lightkeeper. Descarga el más nuevo.")
+                .into(),
+            Err(mods::Problem::TooNew) => self
+                .tr("This mod is too new for this Lightkeeper. Update Lightkeeper.", "Este mod es demasiado nuevo para este Lightkeeper. Actualiza Lightkeeper.")
                 .into(),
             Err(mods::Problem::NotThisMenu) => self
                 .tr(
@@ -702,7 +702,7 @@ impl<'a> Ui<'a> {
             c.image(mark, 28.0 - MARK_SMALL / 2.0, 22.0 - MARK_SMALL / 2.0);
         }
         c.text(Font::Strong, 17.0, 46.0, 10.0, TEXT, "Lightkeeper");
-        c.text(Font::Body, 14.0, 146.0, 12.5, MUTED, "v2.1");
+        c.text(Font::Body, 14.0, 146.0, 12.5, MUTED, "v2.2");
         for (id, x) in [("close", WIDTH - 44.0), ("minimise", WIDTH - 88.0)] {
             let r = rect(x, 0.0, 44.0, TITLE_BAR);
             // These work also while something covers the window
@@ -1918,11 +1918,11 @@ mod tests {
         let root = crate::mods::tests::runtime("menu");
         fs::create_dir_all(root.join("server")).unwrap();
         fs::create_dir_all(root.join("menu")).unwrap();
-        fs::write(root.join("server/menu.json"), "{\"for\": 24}").unwrap();
+        fs::write(root.join("server/menu.json"), "{\"menu_from\": 1, \"menu_to\": 1, \"emotes_from\": 1, \"emotes_to\": 1}").unwrap();
         p.ui.checks.menu = Menu::new(&root, None);
         p.picture("menu-none.bmp");
         assert!(!p.can("remove menu"));
-        fs::write(root.join("menu/mod.json"), "{\"version\": \"v2\", \"for\": 24}").unwrap();
+        fs::write(root.join("menu/mod.json"), "{\"version\": \"v2\", \"api\": 1}").unwrap();
         fs::write(root.join("Lightkeeper-mod-menu.zip"), "").unwrap();
         let before = p.ui.settings.osiris;
         p.ui.mod_added(Ok(Added::Own));
@@ -1933,7 +1933,7 @@ mod tests {
         assert!(matches!(p.ui.dialog, Some(Dialog::RemoveOwn(Which::Menu))));
         p.click("no");
         fs::create_dir_all(root.join("emotemod")).unwrap();
-        fs::write(root.join("emotemod/mod.json"), "{\"version\": \"v2\", \"for\": 24}").unwrap();
+        fs::write(root.join("emotemod/mod.json"), "{\"version\": \"v2\", \"api\": 1}").unwrap();
         fs::write(root.join("Lightkeeper-custom-emotes.zip"), "").unwrap();
         p.ui.mod_added(Ok(Added::Own));
         p.picture("menu-both.bmp");
@@ -1941,7 +1941,7 @@ mod tests {
         assert!(matches!(p.ui.dialog, Some(Dialog::RemoveOwn(Which::Emotes))));
         p.picture("menu-remove-emotes.bmp");
         p.click("no");
-        p.ui.mod_added(Err(crate::mods::Problem::OtherVersion));
+        p.ui.mod_added(Err(crate::mods::Problem::TooOld));
         assert!(matches!(p.ui.dialog, Some(Dialog::Note(_))));
     }
 

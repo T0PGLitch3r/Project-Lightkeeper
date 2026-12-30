@@ -12,7 +12,7 @@ Download **`Lightkeeper-custom-emotes.zip`** from the same [release](../../../re
 | Android | Close the game. In the app, open **Mods**, press **Add mod** and choose the file |
 | PS5 | Close the game. Copy the file into `/data/playden-import/Lightkeeper`, next to the folder `server` |
 
-The mod only works with the Lightkeeper version it came with. After an update, add the new one.
+It works with Lightkeeper v2.2 and later, on all three. Lightkeeper tells you if you need a newer one. Lightkeeper v2.1 only takes the file of its own release.
 
 You now have three emotes: *Bounce*, *Hello* and *Robot*.
 

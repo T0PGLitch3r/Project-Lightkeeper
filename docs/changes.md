@@ -1,5 +1,16 @@
 # What has changed
 
+## v2.2
+
+**Changed**
+
+- The mod menu and the custom emotes no longer go with one version only. From now on they also work with later versions of Lightkeeper, as long as nothing changes that they need ([more](mods.md))
+- The mods of v2.1 do not work with v2.2. Add the new ones once
+
+**Added**
+
+- If a mod does not work, the game starts without it, and Lightkeeper says whether the mod or Lightkeeper is too old
+
 ## v2.1
 
 **Added**
