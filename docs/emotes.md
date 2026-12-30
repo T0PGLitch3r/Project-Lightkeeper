@@ -9,7 +9,7 @@ the folder `emotes`:
 | Android | `Lightkeeper/emotes` in the internal storage of the phone |
 | PS5 | `emotes` in the Lightkeeper folder, next to `server` |
 
-It takes **`.bvh`** files, and `.bin` packs (those that begin with `VEP1`), which hold many emotes in one file. Blender writes them (*File, Export, Motion Capture*), and most motion capture does. The person in it needs joints with usual names
+It takes **`.bvh`** files, and `.bin` packs (those that begin with `VEP1`), which hold many emotes in one file, with their sounds if they have any. Blender writes `.bvh` (*File, Export, Motion Capture*), and most motion capture does. The person in it needs joints with usual names
 (hips, head, and for each side arm, forearm, hand, thigh or upper leg, leg, foot), and stands with his arms out or down in the pose of the offsets. Fingers and
 faces are not used. At most three minutes of each are played. After you have put in a file, press *Look into the folder again* or open the page again.
 
@@ -29,5 +29,5 @@ comes before or after it. What was found is in `lightkeeper_emote_report.json`, 
 
 `python -I tools/test_emotes.py` tries all three on a made-up skeleton, and reads made-up files. A new kind of file is a function in `READERS`.
 
-An emote can have a sound (`Dance.sound`). No reader here gives one yet. The program plays it next to that of the game: `loader/src/sound.c`, and `Sound.java` on a
+An emote can have a sound (`Dance.sound`). `server/emotes_sound.py` takes it out of a `.bin` pack that has one. The program plays it next to that of the game: `loader/src/sound.c`, and `Sound.java` on a
 phone. The answer to the menu says which one plays and for how long already (`sound|number|ms|volume`), so it is in step with the movement.

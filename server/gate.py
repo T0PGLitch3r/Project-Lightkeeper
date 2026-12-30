@@ -74,6 +74,7 @@ import mail
 import missions
 import emotes
 import emotes_pack  # noqa: F401  it adds a kind of file
+import emotes_sound  # noqa: F401  and the sounds in it
 import loadouts
 import mods
 import nine

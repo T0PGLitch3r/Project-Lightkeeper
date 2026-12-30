@@ -4,4 +4,4 @@ version = 4
 
 [[package]]
 name = "lightkeeper"
-version = "0.9.1"
+version = "2.0.0"

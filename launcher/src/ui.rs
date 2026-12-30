@@ -681,7 +681,7 @@ impl<'a> Ui<'a> {
             c.image(mark, 28.0 - MARK_SMALL / 2.0, 22.0 - MARK_SMALL / 2.0);
         }
         c.text(Font::Strong, 17.0, 46.0, 10.0, TEXT, "Lightkeeper");
-        c.text(Font::Body, 14.0, 146.0, 12.5, MUTED, concat!("v", env!("CARGO_PKG_VERSION")));
+        c.text(Font::Body, 14.0, 146.0, 12.5, MUTED, "v2");
         for (id, x) in [("close", WIDTH - 44.0), ("minimise", WIDTH - 88.0)] {
             let r = rect(x, 0.0, 44.0, TITLE_BAR);
             // These work also while something covers the window
