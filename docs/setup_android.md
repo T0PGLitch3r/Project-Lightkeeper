@@ -27,8 +27,9 @@ There are no game files in Lightkeeper, and nobody else's copy should be used.
 4. Press **Set up**. The game starts once by itself, and Lightkeeper makes the offline server's files from it. That takes a few minutes; it closes by itself at the end.
 5. Press **Play**.
 
-You can also put both into the folder `Lightkeeper` on the phone's internal storage yourself (next to `Download`), or into `Android/obb/lightkeeper.android`. The app finds
-them there. Android deletes what is in the second one when you remove the app.
+Lightkeeper keeps the game's files in `Android/obb/lightkeeper.android`, where no other app can get at them. **Android deletes that folder when you remove Lightkeeper**, so
+update the app by installing the new one over it. You can also put the folder and the APK into a folder `Lightkeeper` next to `Download` yourself: the app moves them from there.
+Your own emotes stay in `Lightkeeper/emotes`.
 
 ## With the files of the Windows version
 

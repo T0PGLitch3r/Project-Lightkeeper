@@ -29,12 +29,59 @@ final class Files {
         srv = new File(home, "srv");
         place();
     }
-    /** The folder Lightkeeper next to Download. If there is nothing in it: the app's own folder in Android/obb. */
+    /**
+     * The game's files are in Android/obb/lightkeeper.android: this app may always write there, and no other app can. Android deletes that folder together
+     * with the app. What was made on a PC (data.zip) stays in the folder Lightkeeper next to Download, where it was copied to.
+     */
     private void place() {
-        base = new File(Environment.getExternalStorageDirectory(), "Lightkeeper");
         File obb = context.getObbDir();
-        if (obb != null && !new File(base, "data.zip").exists() && find(base) == null && (new File(obb, "data.zip").exists() || find(obb) != null)) base = obb;
+        base = obb == null || new File(visible(), "data.zip").exists() ? visible() : obb;
         game = new File(base, "files");
+    }
+    /** The folder that the player sees. What he puts in there goes to the other one. */
+    static File visible() { return new File(Environment.getExternalStorageDirectory(), "Lightkeeper"); }
+
+    /** All files below `from`, one after the other: each is deleted there when it is here. So it needs little space, and can be interrupted. */
+    private void move(File from, File to, String what, Progress p) throws IOException, Problem {
+        if (!to.exists()) { to.getParentFile().mkdirs(); if (from.renameTo(to)) return; }  // at once, if both are on the same part of the storage
+        List<File> l = new ArrayList<>();
+        if (from.isFile()) l.add(from); else all(from, l);
+        long all = 0, most = 0;
+        for (File f : l) { all += f.length(); most = Math.max(most, f.length()); }
+        room(most);
+        long[] done = { 0 };
+        for (File f : l) {
+            File t = f.equals(from) ? to : new File(to, f.getPath().substring(from.getPath().length() + 1));
+            long size = f.length();
+            if (!t.exists() || t.length() != size || size < BIG) {
+                try (InputStream in = new FileInputStream(f)) { copy(in, t, size, what, done, all, p); }
+                if (size >= BIG) try (RandomAccessFile x = new RandomAccessFile(t, "rw")) { x.getFD().sync(); }  // really there, before the other one goes
+            } else done[0] += size;
+            if (!f.delete()) throw new IOException(f + " cannot be deleted");
+        }
+        delete(from);  // the empty folders
+    }
+    private static void all(File d, List<File> to) {
+        File[] in = d.listFiles();
+        if (in != null) for (File f : in) if (f.isDirectory()) all(f, to); else to.add(f);
+    }
+    /** What is in the folder Lightkeeper, from an earlier version of the app or from the player, comes to where the game's files are now. */
+    private void bring(Progress p) throws IOException, Problem {
+        File from = visible(), mark = new File(base, "moving");
+        if (from.equals(base)) return;
+        base.mkdirs();
+        String what = "Moving the game's files to Android/obb";
+        File files = mark.exists() ? new File(read(mark, 4000).trim()) : find(base) == null ? find(from) : null;
+        if (files != null) {
+            if (new File(from, "unfinished").exists()) { try (FileWriter w = new FileWriter(unfinished())) { w.write("1"); } }
+            try (FileWriter w = new FileWriter(mark)) { w.write(files.getPath()); }
+            if (files.exists()) move(files, game, what, p);
+            new File(from, "unfinished").delete();
+            if (!mark.delete()) throw new IOException(mark + " cannot be deleted");
+        }
+        File[] in = from.listFiles(), packs = new File(from, "obb").listFiles();
+        if (in != null) for (File f : in) if (f.isFile() && (f.getName().endsWith(".apk") || f.getName().endsWith(".obb"))) move(f, new File(base, f.getName()), what, p);
+        if (packs != null) { for (File f : packs) if (f.isFile()) move(f, new File(base, "obb/" + f.getName()), what, p); new File(from, "obb").delete(); }
     }
 
     // ---- the game's own folder, as the game has made it on this phone ----
@@ -270,6 +317,7 @@ final class Files {
     }
     /** Without a PC: the game's folder and its app are all there is. */
     private void raw(Progress p) throws IOException, Problem {
+        bring(p);
         if (unfinished().exists()) throw new Missing(false, "Not all of the game's files are here yet. Do it once more: it goes on where it stopped.");
         File from = find(base);
         if (from == null) throw new Missing(false, "Lightkeeper needs the files of your own copy of Destiny: Rising. The game must have downloaded everything first.");
@@ -430,8 +478,9 @@ final class Files {
     void add(File from, boolean move, Progress p) throws IOException, Problem {
         base.mkdirs();
         if (move) {
-            if (game.exists() && !game.renameTo(new File(base, "files before " + System.currentTimeMillis() / 1000))) throw new Problem(game + " cannot be replaced.");
-            if (!from.renameTo(game)) throw new Problem("The folder could not be moved. Choose Copy instead.");
+            if (packs(game).length == 0) delete(game);  // nothing of the game in it
+            try (FileWriter w = new FileWriter(unfinished())) { w.write("1"); }
+            move(from, game, "Moving the game's files", p);
         } else {
             List<File> l = new ArrayList<>();
             tree(from, l);

@@ -223,7 +223,7 @@ public final class Start extends Activity {
     }
     private void how() {
         if (files.onlyObb()) { fetch(false); return; }  // nothing to choose: it is copied
-        new android.app.AlertDialog.Builder(this).setTitle("Get the game's files").setMessage("Copy: the game itself stays as it is. It needs as much space again as the game's files, about 20 GB.\n\n" +
+        new android.app.AlertDialog.Builder(this).setTitle("Get the game's files").setMessage("They are kept in Android/obb/lightkeeper.android. Android deletes them there when you remove Lightkeeper.\n\nCopy: the game itself stays as it is. It needs as much space again as the game's files, about 20 GB.\n\n" +
                 "Move: needs only about 3 GB, but the files are deleted from the game itself. To play it online again, it has to download them again.")
             .setNeutralButton("Cancel", null)
             .setNegativeButton("Move", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { fetch(true); } })
@@ -237,7 +237,7 @@ public final class Start extends Activity {
         try {
             if (what == APP) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), APP);
             else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER);
-        } catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with. Put them into the folder Lightkeeper on the phone yourself."); }
+        } catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with. Put them into a folder Lightkeeper next to Download yourself."); }
     }
     /** The place of a folder that was chosen, or null if it is not on this phone or its card. */
     private static File place(Uri tree) {
@@ -256,7 +256,7 @@ public final class Start extends Activity {
         } catch (IOException | Files.Problem e) { tell(e.getMessage()); return; }
         if (game == null) { tell("There are no files of the game in " + from.getName() + ". Choose the folder " + Files.GAME + ", with everything that is in it (files/LocalData/Patch)."); return; }
         if (game.equals(files.game) || game.getPath().startsWith(files.base.getPath() + "/")) { prepare(); return; }
-        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle("Add the game's files?").setMessage("Move: at once, and no more space is needed. The folder is then in Lightkeeper and no longer where it was.\n\nCopy: takes a while, and about 20 GB more space.")
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle("Add the game's files?").setMessage("They are kept in Android/obb/lightkeeper.android. Android deletes them there when you remove Lightkeeper.\n\nMove: needs hardly any more space. The folder is then no longer where it was.\n\nCopy: needs as much space again, up to 20 GB.")
             .setNeutralButton("Cancel", null).setNegativeButton("Copy", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { add(game, false, null); } });
         if (game.getPath().startsWith(Environment.getExternalStorageDirectory().getPath())) b.setPositiveButton("Move", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { add(game, true, null); } });
         b.show();
