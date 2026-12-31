@@ -406,6 +406,12 @@ final class Files {
         b.save(list());
         return b;
     }
+    /** Whether the part of this name is here already, from a restore that was not finished. */
+    boolean restored(String name) {
+        File mark = new File(base, "restoring");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("Lightkeeper backup (.+) part (\\d+) of \\d+.*").matcher(name);
+        return m.matches() && read(mark, 1 << 16).startsWith(m.group(1) + "\n") && !Backup.missing(mark).contains(Integer.parseInt(m.group(2)));
+    }
     /** One part of a backup. True: that was the last one that was missing. */
     boolean restore(InputStream in, boolean first, Progress p) throws IOException, Problem {
         if (!Backup.restore(in, base, first, new Backup.Room() { @Override public void need(long n) throws Problem { room(n); } }, p)) return false;

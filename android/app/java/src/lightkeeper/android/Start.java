@@ -296,7 +296,7 @@ public final class Start extends Activity {
         int kind = Copier.kind;
         if (kind != 0) {
             resting = true;
-            copying.setText((kind == Copier.RESTORE ? "Restoring: " : "Backing up: ") + (kind == Copier.LEND ? Copier.what : Copier.what.toLowerCase(java.util.Locale.US)) + ", " + Copier.thousandth / 10 + " %\nYou can use other apps or switch the screen off. A notification says when it is done.");
+            copying.setText((kind == Copier.RESTORE ? "Restoring: " : "Backing up: ") + Copier.what + ", " + Copier.thousandth / 10 + " %\n" + (kind == Copier.RESTORE && Copier.what.startsWith("Download") ? "The app that has your backup downloads each part as a whole first. That can take a while.\n" : "") + "You can use other apps or switch the screen off. A notification says when it is done.");
             far.setIndeterminate(Copier.thousandth == 0);
             far.setProgress(Copier.thousandth);
             copying.setVisibility(View.VISIBLE);
