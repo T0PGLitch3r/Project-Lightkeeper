@@ -192,7 +192,7 @@ same("off again", me.weapons[uid]["dyeColor"], 0)
 
 # ---- the next login ----
 again = player(me.avatar)
-names = [name for name in me.seen if name.startswith(("ShopCenter_", "HeroBlessing_", "Blessing_", "BlackMarketer_", "Recharge_", "TeamLevel_advFund"))]
+names = [name for name in me.seen if name.startswith(("ShopCenter_", "HeroBlessing_", "Blessing_", "BlackMarketer_", "Recharge_", "TeamLevel_advFund")) and name != "HeroBlessing_targetData"]  # that one is of season.py
 same("all of it is saved", {name: again.seen.get(name) for name in names}, {name: me.seen[name] for name in names})
 again.store.arrive()
 same("the seven days, too", len([args for args in again.sent if args[0] == "ShopCenter.BitsetAutoSyncFunc"]), 7)
