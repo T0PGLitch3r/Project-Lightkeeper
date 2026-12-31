@@ -296,7 +296,7 @@ public final class Start extends Activity {
         int kind = Copier.kind;
         if (kind != 0) {
             resting = true;
-            copying.setText((kind == Copier.RESTORE ? "Restoring: " : "Backing up: ") + (kind == Copier.LEND ? Copier.what : Copier.what.toLowerCase(java.util.Locale.US)) + ", " + Copier.thousandth / 10 + " %\nYou can use other apps or switch the screen off. A notification says when it is done.");
+            copying.setText((kind == Copier.RESTORE ? "Restoring: " : "Backing up: ") + Copier.what + ", " + Copier.thousandth / 10 + " %\n" + (kind == Copier.RESTORE && Copier.what.startsWith("Download") ? "The app that has your backup downloads each part as a whole first. That can take a while.\n" : "") + "You can use other apps or switch the screen off. A notification says when it is done.");
             far.setIndeterminate(Copier.thousandth == 0);
             far.setProgress(Copier.thousandth);
             copying.setVisibility(View.VISIBLE);
@@ -458,9 +458,25 @@ public final class Start extends Activity {
     }
     private void restore() {
         if (busy) return;
-        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PARTS); }
-        catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with."); return; }
-        Toast.makeText(this, "Choose the place in the menu at the top left, and mark all parts of the backup. MediaFire is not there: download the parts with its app first", Toast.LENGTH_LONG).show();
+        final java.util.ArrayList<Uri> known = Copier.known(this);
+        android.app.AlertDialog.Builder d = new android.app.AlertDialog.Builder(this).setTitle("Restore a backup").setNegativeButton("Cancel", null);
+        DialogInterface.OnClickListener look = new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { find(); } };
+        if (!known.isEmpty()) d.setMessage("Lightkeeper still knows where your parts are (" + known.size() + "), so you do not have to look for them again. Parts that are restored already are left out.")
+            .setNeutralButton("Choose others", look).setPositiveButton("Go on", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { restore(known); } });
+        else d.setMessage("Next, Android shows your files. Choose the place in the menu at the top left, hold a finger on the first part, and then tap all the others.\n\nWith a cloud, the list can stay empty for a while: Android waits for the other app there. It is usually faster to tap the magnifying glass and search for Lightkeeper.\n\n" +
+                "MediaFire is not in that menu: download the parts with its app first, and choose them in Downloads.").setPositiveButton("Choose the parts", look);
+        d.show();
+    }
+    private void find() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        Uri first = Cloud.now(this).start(this);
+        if (first != null) i.putExtra("android.provider.extra.INITIAL_URI", first);  // the folder of the last time, if the other app can say where that is
+        try { startActivityForResult(i, PARTS); } catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with."); }
+    }
+    private void restore(java.util.ArrayList<Uri> l) {
+        notes();
+        Copier.start(this, Copier.RESTORE, l, new int[0]);
+        follow();
     }
     private void parts(Intent data) {
         java.util.TreeMap<String, Uri> l = new java.util.TreeMap<>();  // in the order of their names
@@ -468,9 +484,12 @@ public final class Start extends Activity {
         for (int i = 0; c != null && i < c.getItemCount(); i++) l.put(name(c.getItemAt(i).getUri()) + "\n" + i, c.getItemAt(i).getUri());
         if (l.isEmpty() && data.getData() != null) l.put("", data.getData());
         if (l.isEmpty()) return;
-        notes();
-        Copier.start(this, Copier.RESTORE, new java.util.ArrayList<>(l.values()), new int[0]);
-        follow();
+        StringBuilder all = new StringBuilder();
+        for (Uri u : l.values()) all.append(u).append('\n');
+        SharedPreferences.Editor e = Cloud.saved(this).edit().putString("restore", all.toString());
+        if (!Cloud.now(this).id.equals("mega")) e.putString("place " + Cloud.now(this).id, l.firstEntry().getValue().toString());
+        e.apply();
+        restore(new java.util.ArrayList<>(l.values()));
     }
     private String name(Uri u) {
         try (android.database.Cursor c = getContentResolver().query(u, new String[] { "_display_name" }, null, null, null)) { return c != null && c.moveToFirst() ? "" + c.getString(0) : ""; } catch (RuntimeException e) { return ""; }

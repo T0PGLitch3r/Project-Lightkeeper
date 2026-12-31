@@ -51,9 +51,27 @@ public final class Copier extends Service {
             Set<String> done = done(c, id);
             done.add("" + part);
             SharedPreferences.Editor e = Cloud.saved(c).edit().putStringSet("done " + id, done);
+            if (place != null) e.putString("latest", id);
             if (place != null) e.putString("part" + part + " " + id, place.toString()); else e.remove("part" + part + " " + id);
             e.commit();
         }
+    }
+    /** The parts that were chosen for a restore which is not finished, or else those of the last backup from here, as far as we may still read them: nobody has to look for them again. */
+    static ArrayList<Uri> known(Context c) {
+        SharedPreferences s = Cloud.saved(c);
+        List<String> l = new ArrayList<>();
+        for (String u : s.getString("restore", "").split("\n")) if (!u.isEmpty()) l.add(u);
+        if (l.isEmpty()) {
+            String id = s.getString("latest", s.getString("id", ""));
+            TreeSet<Integer> numbers = new TreeSet<>();
+            for (String n : done(c, id)) numbers.add(Integer.parseInt(n));
+            for (int n : numbers) { String u = s.getString("part" + n + " " + id, id.equals(s.getString("id", "")) ? s.getString("part" + n, null) : null); if (u != null) l.add(u); }
+        }
+        Set<String> may = new HashSet<>();
+        for (UriPermission p : c.getContentResolver().getPersistedUriPermissions()) if (p.isReadPermission()) may.add(p.getUri().toString());
+        ArrayList<Uri> found = new ArrayList<>();
+        for (String u : l) { if (!may.contains(u)) return new ArrayList<>(); found.add(Uri.parse(u)); }
+        return found;
     }
     /** What was written is forgotten: the next backup writes all parts. */
     static void forget(Context c, String id) { Cloud.saved(c).edit().putStringSet("done " + id, new HashSet<String>()).commit(); }
@@ -191,15 +209,80 @@ public final class Copier extends Service {
 
     private String restore(Intent i) throws IOException, Files.Problem {
         ClipData c = i.getClipData();
-        int n = c.getItemCount();
-        boolean all = false;
         Files f = new Files(this);
-        for (int k = 0; k < n; k++) try (InputStream in = getContentResolver().openInputStream(c.getItemAt(k).getUri())) {
-            if (in == null) throw new IOException("a part cannot be read");
-            final Files.Progress p = progress(RESTORE, 0, 1000);
-            final int now = k, of = n;
-            all = f.restore(in, k == 0, new Files.Progress() { @Override public void at(String what, long done, long size) { p.at(what, (now * 1000 + (size > 0 ? done * 1000 / size : 0)) / of, 1000); } });
+        List<Uri> todo = new ArrayList<>();
+        List<Long> sizes = new ArrayList<>();
+        long need = 0;
+        for (int k = 0; k < c.getItemCount(); k++) {
+            Uri u = c.getItemAt(k).getUri();
+            String name = "";
+            long size = 0;
+            try (android.database.Cursor q = getContentResolver().query(u, new String[] { "_display_name", "_size" }, null, null, null)) { if (q != null && q.moveToFirst()) { name = "" + q.getString(0); size = q.getLong(1); } } catch (RuntimeException e) { /* it works without, too */ }
+            if (f.restored(name)) continue;  // it is here already, and is not downloaded again
+            todo.add(u);
+            sizes.add(size);
+            need += size;
+        }
+        int n = todo.size();
+        if (n == 0) return "These parts are here already. Lightkeeper says which ones are missing.";
+        long free = new StatFs(f.base.exists() ? f.base.getPath() : getFilesDir().getPath()).getAvailableBytes();
+        if (free < need) throw new Files.Problem("The phone needs " + gb(need - free) + " GB more free space for these parts.");
+        boolean all = false;
+        try {
+            for (int k = 0; k < n; k++) {
+                final int now = k, of = n;
+                final Files.Progress p = progress(RESTORE, 0, 1000);
+                final int[] from = { 0 };
+                try (InputStream in = open(todo.get(k), sizes.get(k), k, n, p, from)) {
+                    all = f.restore(in, k == 0, new Files.Progress() { @Override public void at(String what, long done, long size) { p.at(what, (now * 1000 + from[0] + (size > 0 ? done * (1000 - from[0]) / size : 0)) / of, 1000); } });
+                }
+            }
         } catch (Halt e) { throw new Stopped(); }
+        if (all) Cloud.saved(this).edit().remove("restore").commit();
         return all ? "Everything is there. Open Lightkeeper to go on." : "Some parts are still missing. Lightkeeper says which ones.";
+    }
+    private static String gb(long n) { return String.format(Locale.US, "%.1f", n / 1e9); }
+    /**
+     * An app like Google Drive first downloads the whole part, and says nothing until that is done. How far it is can only be guessed, from all that the phone
+     * receives meanwhile. from: how much of the bar of this part that was, in thousandths.
+     */
+    private InputStream open(final Uri u, long size, int k, int n, Files.Progress p, int[] from) throws IOException {
+        for (int again = 0; ; again++) {
+            final CancellationSignal end = new CancellationSignal();
+            final Object[] got = new Object[1];  // the stream, or what went wrong
+            final boolean[] over = { false };
+            new Thread("open") { @Override public void run() {
+                Object o;
+                try { android.content.res.AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(u, "r", end); o = f == null ? new IOException("a part cannot be read") : f.createInputStream(); }
+                catch (IOException | RuntimeException e) { o = e; }
+                synchronized (got) {
+                    if (!over[0]) got[0] = o; else if (o instanceof InputStream) try { ((InputStream) o).close(); } catch (IOException e) { /* nobody wants it any more */ }
+                    got.notifyAll();
+                }
+            } }.start();
+            long begun = SystemClock.elapsedRealtime(), first = android.net.TrafficStats.getTotalRxBytes(), last = first, news = begun;
+            for (;;) {
+                Object o;
+                synchronized (got) {
+                    if (got[0] == null) try { got.wait(500); } catch (InterruptedException e) { /* never */ }
+                    o = got[0];
+                }
+                if (o instanceof InputStream) return (InputStream) o;
+                long now = SystemClock.elapsedRealtime(), here = android.net.TrafficStats.getTotalRxBytes();
+                if (o != null) {
+                    if (again < 2 && !stop) { SystemClock.sleep(3000); break; }
+                    Exception e = (Exception) o;
+                    throw new IOException("Part " + (k + 1) + " of " + n + " could not be downloaded: " + (e.getMessage() == null ? e.toString() : e.getMessage()), e);
+                }
+                if (here > last + (100 << 10)) { last = here; news = now; }
+                if (now - begun > 2000) {
+                    long done = Math.max(0, here - first);
+                    if (size > 0) { done = Math.min(done, size); from[0] = (int) (done * 700 / size); }
+                    String what = "Downloading part " + (k + 1) + " of " + n + (size > 0 ? ", about " + gb(done) + " of " + gb(size) + " GB" : "") + (now - news > 60000 ? " (nothing arrives at the moment: check the connection)" : "");
+                    try { p.at(what, (k * 1000 + from[0]) / n, 1000); }
+                    catch (Halt e) { synchronized (got) { over[0] = true; if (got[0] instanceof InputStream) ((InputStream) got[0]).close(); } end.cancel(); throw e; }
+                }
+            }
+        }
     }
 }
