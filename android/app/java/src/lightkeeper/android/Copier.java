@@ -51,9 +51,27 @@ public final class Copier extends Service {
             Set<String> done = done(c, id);
             done.add("" + part);
             SharedPreferences.Editor e = Cloud.saved(c).edit().putStringSet("done " + id, done);
+            if (place != null) e.putString("latest", id);
             if (place != null) e.putString("part" + part + " " + id, place.toString()); else e.remove("part" + part + " " + id);
             e.commit();
         }
+    }
+    /** The parts that were chosen for a restore which is not finished, or else those of the last backup from here, as far as we may still read them: nobody has to look for them again. */
+    static ArrayList<Uri> known(Context c) {
+        SharedPreferences s = Cloud.saved(c);
+        List<String> l = new ArrayList<>();
+        for (String u : s.getString("restore", "").split("\n")) if (!u.isEmpty()) l.add(u);
+        if (l.isEmpty()) {
+            String id = s.getString("latest", s.getString("id", ""));
+            TreeSet<Integer> numbers = new TreeSet<>();
+            for (String n : done(c, id)) numbers.add(Integer.parseInt(n));
+            for (int n : numbers) { String u = s.getString("part" + n + " " + id, id.equals(s.getString("id", "")) ? s.getString("part" + n, null) : null); if (u != null) l.add(u); }
+        }
+        Set<String> may = new HashSet<>();
+        for (UriPermission p : c.getContentResolver().getPersistedUriPermissions()) if (p.isReadPermission()) may.add(p.getUri().toString());
+        ArrayList<Uri> found = new ArrayList<>();
+        for (String u : l) { if (!may.contains(u)) return new ArrayList<>(); found.add(Uri.parse(u)); }
+        return found;
     }
     /** What was written is forgotten: the next backup writes all parts. */
     static void forget(Context c, String id) { Cloud.saved(c).edit().putStringSet("done " + id, new HashSet<String>()).commit(); }
@@ -220,6 +238,7 @@ public final class Copier extends Service {
                 }
             }
         } catch (Halt e) { throw new Stopped(); }
+        if (all) Cloud.saved(this).edit().remove("restore").commit();
         return all ? "Everything is there. Open Lightkeeper to go on." : "Some parts are still missing. Lightkeeper says which ones.";
     }
     private static String gb(long n) { return String.format(Locale.US, "%.1f", n / 1e9); }
