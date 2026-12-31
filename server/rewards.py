@@ -978,6 +978,9 @@ class Rewards:
 
 class Handlers:
     """Reward claims and calls at a chest, for GateSession."""
+    def cs_Narrative__ReceiveNarrativeLevelReward(self, eid, levels=(), *rest):
+        self.bonuses.mind.claim(levels)
+
     def cs_Space__TakeDownloadReward(self, eid, *rest):
         self.bonuses.download()
 

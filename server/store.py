@@ -31,6 +31,7 @@ WEEKS = {7: "newbie", 14: "newbie2", 15: "newbie3"}  # Peacemaker's Gifts: how t
 # The pages where every purchase counts towards presents: what was bought, what he has got, and where the presents say that they come from
 TRACKS = {"JourneyGiftPackage": ("journeyBuyNum", "receivedJourneyReward", "JourneyGiftReward"),
           "NewbieGiftPackage": ("newbieGiftBuyNum", "receivedNewbieGiftReward", "NewbieGiftReward")}
+JOURNEY = "JourneyGiftPackage"
 PASS, FUND, HERO = "MonthlyPass", "GrowthFund", "HeroBlessing"
 HERO_LEVELS, HERO_GOODS = 20, 16
 CARD = 18  # Fortuna Crystals for a character that he has already (draws.again)
@@ -98,7 +99,10 @@ class Store:
         for goods, name in WEEKS.items():
             found[f"ShopCenter_{name}Stage"] = 7 if goods in bought["lifeRecord"] else 0
         for page, (number, got, _) in TRACKS.items():
-            track = state.get(page, {})
+            if page == JOURNEY and not wares().get(page):  # then it is that of journey.py
+                found["ShopCenter_seasonRecord"].update(dict.fromkeys(self.session.shops.journey.state()["bought"], 1))
+                continue
+            track = self.track(page)
             found.update({"ShopCenter_" + number: track.get("n", 0), "ShopCenter_" + got: list(track.get("got", []))})
         found["Recharge_specials"] = dict.fromkeys(state.get("silver", []), 1)
         if self.session.avatar.get("weeklyGift") == shops.period(shops.WEEK):  # shops.Shops.gift
@@ -220,7 +224,7 @@ class Store:
             self.tell(**{f"ShopCenter_{WEEKS[goods]}Stage": 7})
             self.had_week(WEEKS[goods])
         elif page in TRACKS:
-            track = state.setdefault(page, {"n": 0, "got": []})
+            track = self.track(page)
             track["n"] += 1
             self.tell(**{"ShopCenter_" + TRACKS[page][0]: track["n"]})
         elif page == PASS:
@@ -249,9 +253,14 @@ class Store:
             self.session.set_attr(self.session.avatar_id, ["Recharge_specials", key], 1)
         self.session.rewards.give(Recharge={(SILVER, None): number + extra})
 
+    def track(self, page):
+        """How many he has bought on a page with presents, and which presents he has. It goes on from what journey.py has counted."""
+        old = self.session.avatar.get("journey", {}) if page == JOURNEY else {}
+        return self.state.setdefault(page, {"n": len(old.get("bought", ())), "got": list(old.get("got", ()))})
+
     def present(self, page, numbers):
         """The presents for so many purchases."""
-        track, there, found = self.state.setdefault(page, {"n": 0, "got": []}), wares().get(page, {}), collections.Counter()
+        track, there, found = self.track(page), wares().get(page, {}), collections.Counter()
         _, got, source = TRACKS[page]
         for number in numbers if isinstance(numbers, (list, tuple)) else [numbers]:
             if str(number) in there and number <= track["n"] and number not in track["got"]:
@@ -373,8 +382,12 @@ class Handlers:
         for one, times in (goods.items() if isinstance(goods, dict) else ()):
             self.cs_ShopCenter__OnBuy(eid, one, times, first)
 
-    def cs_ShopCenter__ReceiveJourneyGiftReward(self, eid, numbers, *rest):
-        self.store.present("JourneyGiftPackage", numbers)
+    def cs_ShopCenter__ReceiveJourneyGiftReward(self, eid, numbers=None, *rest):
+        if wares().get(JOURNEY):
+            self.store.present(JOURNEY, numbers)
+        else:
+            for number in numbers if isinstance(numbers, (list, tuple)) else [numbers]:
+                self.shops.journey.gift(number)
 
     def cs_ShopCenter__ReceiveNewbieGiftReward(self, eid, numbers, *rest):
         self.store.present("NewbieGiftPackage", numbers)
