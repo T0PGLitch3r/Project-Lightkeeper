@@ -46,7 +46,7 @@ internal storage by USB. It is about 20 GB. Then the app needs no setting up. **
 ## If something goes wrong
 
 - **A file is missing or too small:** the copy was interrupted. Do it again: it goes on where it stopped.
-- **"Your game has only downloaded a part of itself":** you can play, but many places are missing. Download everything in the game's Download Center, then press **Update the game's files** and **Set up** once more.
+- **"Your game has only downloaded a part of itself":** you can play, but many places are missing. Download everything in the Download Center of the **real Destiny: Rising app** (the one inside Lightkeeper cannot download: it is offline), then press **Update the game's files** and **Set up** once more.
 - **Setting up did not work:** try it again and keep the app open. If it goes on like that, press **Send the log**.
 - **The game closes by itself:** open the app again and press **Send the log**. Close other big apps first, switch off *Whole map always loaded*, and press
   *All graphics back to Auto* at the end of **Settings**. That works without starting the game.

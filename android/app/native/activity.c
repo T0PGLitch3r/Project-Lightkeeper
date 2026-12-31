@@ -40,6 +40,10 @@ static void tell(const char *text) {  // something the player has to know
     LOGE("%s", text);
     on_java(do_tell, (void *)text);
 }
+void no_downloads(void) {  // sdk.c: the game has asked for one of the places of its Download Center. Said once; Game.java shows it for a moment
+    static atomic_flag said = ATOMIC_FLAG_INIT;
+    if (g_tell && !atomic_flag_test_and_set(&said)) tell("~Lightkeeper is offline, so nothing downloads here. For more places, use the Download Center in the real Destiny: Rising app.");
+}
 
 // ---- what the game prints, and crashes ----
 static void *printed(void *arg) {

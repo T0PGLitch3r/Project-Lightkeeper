@@ -99,6 +99,7 @@ public final class Game extends NativeActivity {
     void tell(final String text) {
         runOnUiThread(new Runnable() { @Override public void run() {
             if (isFinishing()) return;
+            if (text.startsWith("~")) { if (setup == null) Toast.makeText(Game.this, text.substring(1), Toast.LENGTH_LONG).show(); return; }  // only a note
             new AlertDialog.Builder(Game.this).setTitle("Lightkeeper").setMessage(text).setCancelable(false).setPositiveButton("Close", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int i) { finish(); } }).show();
         } });

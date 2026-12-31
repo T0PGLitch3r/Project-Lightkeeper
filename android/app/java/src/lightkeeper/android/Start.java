@@ -18,7 +18,7 @@ public final class Start extends Activity {
     private TextView title, text;
     private ProgressBar bar;
     private static final int MOD = 3, FOLDER = 4, APP = 5;
-    private Button main, other, log;
+    private Button main, real, other, log;
     private Files files;
     private View[] pages;
     private Pages mods, graphics;
@@ -52,6 +52,12 @@ public final class Start extends Activity {
         l.addView(bar, with(dp(16), wide()));
         main = button(l, GOLD, BACK);
         main.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { next(); } });
+        real = button(l, CARD, TEXT);
+        real.setText("Open Destiny: Rising to download more");
+        real.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
+            Intent i = getPackageManager().getLaunchIntentForPackage(Files.GAME);
+            if (i != null) startActivity(i); else tell("Destiny: Rising is not installed on this phone.");
+        } });
         other = button(l, CARD, TEXT);
         other.setText("Choose the folder myself");
         other.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (missing != null) choose(FOLDER); else automatic(); } });
@@ -126,6 +132,7 @@ public final class Start extends Activity {
         bar.setIndeterminate(progress == -1);
         if (progress >= 0) bar.setProgress(progress);
         other.setVisibility(View.GONE);
+        real.setVisibility(View.GONE);
         log.setVisibility(busy ? View.GONE : View.VISIBLE);
     }
 
@@ -285,8 +292,11 @@ public final class Start extends Activity {
             boolean first = ready && files.untaken();
             show(ready ? t : missing != null ? "Add your game" : "Not ready yet", !ready ? problem : again != null ? again : s, first ? "Set up" : ready ? "Play" : missing == null ? "Check again" : missing.app ? "Choose the game's APK" : "Get the files automatically", -2);
             String[] part = ready && !first ? files.partial().split(" ") : new String[0];
-            if (part.length == 2) text.append("\n\nYour game has only downloaded a part of itself so far (" + part[0] + " of " + part[1] + " level files), so many places are missing. To add them: open Destiny: Rising, " +
-                "go to its Download Center and download everything. Then press \"Update the game's files\" here.");
+            if (part.length == 2) {
+                text.append("\n\nYour game has only downloaded a part of itself so far (" + part[0] + " of " + part[1] + " level files), so many places are missing. Lightkeeper is offline and cannot download them.\n\n1. Open the real " +
+                    "Destiny: Rising app and download everything in its Download Center (the arrow at the top left).\n2. Come back and press \"Update the game's files\".");
+                real.setVisibility(View.VISIBLE);
+            }
             again = null;
             boolean update = ready && files.own();
             other.setText(update ? "Update the game's files" : "Choose the folder myself");

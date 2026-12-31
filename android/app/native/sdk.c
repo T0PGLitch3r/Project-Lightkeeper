@@ -120,6 +120,7 @@ static void *orbit_task(void *arg) {
         // NetEase's CDN has. Told that the job is finished, the game finds them missing and asks again at once,
         // 100 to 300 times a second. Leave the request open, like a download that is still waiting.
         LOGW("sdk: orbit: resource packs cannot be downloaded offline; request left open");
+        no_downloads();
         free(req);
         return NULL;
     }
