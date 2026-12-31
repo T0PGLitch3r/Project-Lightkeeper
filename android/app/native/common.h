@@ -40,5 +40,7 @@ void *elf_sym(struct elf_lib *l, const char *name);
 int64_t now_ms(void);
 bool run_thread(void *(*fn)(void *), void *arg);  // detached, with the 4 MB of stack that game code needs
 long long free_space(const char *path);
+void shader_driver(const char *now);  // gl_bc.c: which graphics the game uses, "vlk" or "es3"
+void vulkan_works(void);  // activity.c
 extern int g_net_server_port;
 int net_local_http_get(const char *url, char **body, size_t *len);

@@ -2,7 +2,9 @@
 
 The folder that this runs in holds runtime/ (what the server reads and writes) next to server/, as on the PC."""
 import asyncio
+import hashlib
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,6 +14,46 @@ MODS = {mod: os.path.join(HERE, folder) for mod, folder, first in (("menu", "men
 sys.path[:0] = [os.path.join(HERE, "server"), HERE]
 GAME = "/sdcard/Lightkeeper/files"  # where the app keeps the game's files
 NOTHING = os.path.join("runtime", "nothing")
+
+
+OF_GL = ("shadercachelist_es3.txt", "shadercachelist_es2.txt")
+
+
+def for_gl(file):
+    """The list of updates, as the client of a phone with OpenGL needs it.
+
+    A copy of the game from an emulator has only the shader list of Vulkan. The client misses the one of OpenGL then, asks for it without
+    end, and takes the whole game for out of date. So an empty one is put next to the list, and a copy of the list has its checksum. The
+    player's own list stays as it is, and so does a shader list that is right already."""
+    try:
+        with open(os.path.join(os.path.dirname(file), "shaderDriver"), "rb") as f:
+            if not f.read(2) == b"es":  # "vlk": Vulkan (native/gl_bc.c)
+                return file
+    except FileNotFoundError:
+        return file
+    with open(file, "rb") as f:
+        data = f.read()
+    changed = data
+    for name in OF_GL:
+        entry = re.compile(rb'("%s"\s*:\s*")([0-9a-fA-F]{32})(?=")' % re.escape(name.encode()))
+        listed, there = entry.search(data), os.path.join(os.path.dirname(file), name)
+        if not listed:
+            continue
+        try:
+            with open(there, "rb") as f:
+                own = f.read()
+        except FileNotFoundError:
+            own = b""
+            with open(there, "wb"):
+                pass
+        if hashlib.md5(own).hexdigest().encode() != listed[2].lower() and not own:
+            changed = entry.sub(rb"\g<1>" + hashlib.md5(b"").hexdigest().encode(), changed)
+    if changed == data:
+        return file
+    copy = os.path.join("runtime", "updates_gl.txt")
+    with open(copy, "wb") as f:
+        f.write(changed)
+    return copy
 
 
 def main():
@@ -38,9 +80,21 @@ def main():
     with open(NOTHING, "w"):
         pass
     file_of = drserver.cdn_file
-    # The list of shaders to prepare before the title screen: only the client of a phone asks for it. It is empty here, and they are
-    # made when they are needed.
-    drserver.cdn_file = lambda host, path: NOTHING if path.endswith("/shadercachelist_vlk.txt") else file_of(host, path)
+    # The list of shaders to prepare before the title screen: only the client of a phone asks for it, one with Vulkan for the first, one
+    # with OpenGL for one of the others. It is empty here, and they are made when they are needed.
+
+    def answer(host, path):
+        if path.endswith(("/shadercachelist_vlk.txt", *("/" + name for name in OF_GL))):
+            return NOTHING
+        file = file_of(host, path)
+        if file and path.startswith("/pl/Global_patchmd5_"):
+            try:
+                return for_gl(file)
+            except OSError as e:
+                print("the shader lists of OpenGL:", e, flush=True)
+        return file
+
+    drserver.cdn_file = answer
     asyncio.run(drserver.main())
 
 

@@ -554,6 +554,32 @@ static void convert(const unit *u, int n) {
         pthread_mutex_unlock(&g_pool_use);
     }
 }
+// The same for OpenGL (gl_bc.c), from memory to memory and at once
+static void scratch_key(void) { pthread_key_create(&g_scratch, free); astc_enc_init(); }
+static pthread_once_t g_ready = PTHREAD_ONCE_INIT;
+size_t bc_size(int bc, uint32_t w, uint32_t h, uint32_t slices) { job j = { .w = w, .h = h, .bc = (uint8_t)bc }; return slice_bytes(&j) * slices; }
+bool bc_convert(int bc, uint32_t w, uint32_t h, uint32_t slices, const uint8_t *from, uint8_t *to) {
+    pthread_once(&g_ready, scratch_key);
+    const job j = { .row = w, .rows = h, .w = w, .h = h, .slices = slices, .bc = (uint8_t)bc, .dst = to };
+    const size_t n = (size_t)up4(h) * slices;
+    unit *u = malloc(n * sizeof *u);
+    if (!u) return false;
+    size_t k = 0;
+    for (uint32_t s = 0; s < slices; s++) for (uint32_t y = 0; y < h; y += 4) u[k++] = (unit){ &j, from, s, y };
+    convert(u, (int)n);
+    free(u);
+    return true;
+}
+void bc_to_rgba8(int bc, uint32_t w, uint32_t h, uint32_t slices, const uint8_t *from, uint8_t *to) {  // for a GPU without ASTC
+    for (uint32_t s = 0; s < slices; s++, to += (size_t)w * h * 4)
+        for (uint32_t y = 0; y < h; y += 4)
+            for (uint32_t x = 0; x < w; x += 4, from += block_in(bc)) {
+                uint8_t px[64];
+                if (bc == 7) bcdec_bc7(from, px, 16); else if (bc == 3) bcdec_bc3(from, px, 16); else if (bc == 2) bcdec_bc2(from, px, 16); else bcdec_bc1(from, px, 16);
+                for (uint32_t r = 0; r < 4 && y + r < h; r++) memcpy(to + ((size_t)(y + r) * w + x) * 4, px + r * 16, (w - x < 4 ? w - x : 4) * 4);
+            }
+}
+
 typedef struct { unit *u; int n, cap; uint64_t texels; } list;
 static void collect(VkCommandBuffer cb, list *l, int depth) {  // g_lock held
     const command *c = get(&g_cmds, KEY(cb));
@@ -602,7 +628,10 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_QueueSubmit(VkQueue q, uint32_t n, const
 // ---- pictures shown, for the line at the bottom of the screen (Overlay.java) ----
 atomic_uint g_frames;
 static PFN_vkQueuePresentKHR real_present;
-static VKAPI_ATTR VkResult VKAPI_CALL h_QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *i) { g_frames++; return real_present(q, i); }
+static VKAPI_ATTR VkResult VKAPI_CALL h_QueuePresentKHR(VkQueue q, const VkPresentInfoKHR *i) {
+    if (g_frames++ == 60) vulkan_works();
+    return real_present(q, i);
+}
 
 // ---- the device ----
 static VKAPI_ATTR VkResult VKAPI_CALL h_CreateInstance(const VkInstanceCreateInfo *ci, const VkAllocationCallbacks *a, VkInstance *out) {
@@ -630,6 +659,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_CreateDevice(VkPhysicalDevice pd, const 
     real_properties(pd, &p);
     LOGI("vulkan: %s, Vulkan %u.%u.%u, driver %#x, vendor %#x, device %#x", p.deviceName, VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion),
          VK_API_VERSION_PATCH(p.apiVersion), p.driverVersion, p.vendorID, p.deviceID);
+    shader_driver("vlk");
     find_missing(pd);
     real_features(pd, &has);
     // We said that the GPU has BC textures: the driver must not be asked for them if it says no.
@@ -653,7 +683,7 @@ static VKAPI_ATTR VkResult VKAPI_CALL h_CreateDevice(VkPhysicalDevice pd, const 
     real_memory(pd, &g_mem);
     g_dev = *out;
     static bool ready;
-    if (g_missing && !ready) { astc_enc_init(); pthread_key_create(&g_scratch, free); ready = true; }
+    if (g_missing && !ready) { pthread_once(&g_ready, scratch_key); ready = true; }
     g_on = g_missing != 0;
     return r;
 }

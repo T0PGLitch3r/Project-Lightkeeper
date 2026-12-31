@@ -141,6 +141,24 @@ static void pass_onDestroy(ANativeActivity *a) {
     _exit(0);  // the engine is not made to be started twice in one process
 }
 
+// The game leaves a mark while it starts Vulkan, and uses OpenGL if it finds one: Vulkan did not come up the last time. That can also be somebody who
+// closed the game in that moment, so the first mark is taken away. After the second one in a row the phone gets OpenGL (gl_bc.c), and keeps it.
+static void vulkan_failed(void) {
+    char tag[600], count[600];
+    snprintf(tag, sizeof tag, "%s/LocalData/vulkan-initialize-failed-fallback.tag", g_opt.files);
+    snprintf(count, sizeof count, "%s/vulkan_failed", g_opt.state);
+    if (access(tag, F_OK)) return;
+    if (!access(count, F_OK)) { LOGW("Vulkan did not start twice in a row: the game uses OpenGL. To try Vulkan again, delete %s", tag); return; }
+    FILE *f = fopen(count, "wb");
+    if (f) fclose(f);
+    remove(tag);
+    LOGW("the last run ended while Vulkan started: once more");
+}
+void vulkan_works(void) {
+    char count[600];
+    snprintf(count, sizeof count, "%s/vulkan_failed", g_opt.state);
+    remove(count);
+}
 static void reg(const char *sym, void *arg) {
     void (*fn)(void *, void *) = (void (*)(void *, void *))elf_sym(g_lib, sym);
     if (fn) fn(g_jni_env, arg);
@@ -239,8 +257,7 @@ PUBLIC void lightkeeper_setup(const options_t *o, int port, int level) {
     snprintf(p, sizeof p, "%s/cache", g_opt.state);
     mkdir(p, 0700);
     setenv("TMPDIR", p, 1);
-    snprintf(p, sizeof p, "%s/LocalData/vulkan-initialize-failed-fallback.tag", g_opt.files);  // a run that ended while Vulkan started
-    remove(p);
+    vulkan_failed();
     LOGI("Lightkeeper for Android: %s %s, Android %s (%d), %d MB, %d x %d at %.0f Hz, server on port %d", g_opt.brand, g_opt.model, g_opt.release, g_opt.sdk,
          g_opt.memory_mb, g_opt.width, g_opt.height, g_opt.hz, port);
 }
