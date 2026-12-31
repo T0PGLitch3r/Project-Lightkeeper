@@ -214,6 +214,7 @@ public final class Start extends Activity {
             } }).show();
     }
     private void how() {
+        if (files.onlyObb()) { fetch(false); return; }  // nothing to choose: it is copied
         new android.app.AlertDialog.Builder(this).setTitle("Get the game's files").setMessage("Copy: the game itself stays as it is. It needs as much space again as the game's files, about 20 GB.\n\n" +
                 "Move: needs only about 3 GB, but the files are deleted from the game itself. To play it online again, it has to download them again.")
             .setNeutralButton("Cancel", null)
@@ -242,6 +243,9 @@ public final class Start extends Activity {
     private void folder(Uri tree) {
         final File from = place(tree), game = from == null ? null : Files.find(from);
         if (from == null) { tell("Please choose a folder that is on this phone."); return; }
+        try {
+            if (game == null && files.addObb(from, null)) { work(new Work() { @Override public void run() throws IOException, Files.Problem { files.addObb(from, progress()); } }); return; }
+        } catch (IOException | Files.Problem e) { tell(e.getMessage()); return; }
         if (game == null) { tell("There are no files of the game in " + from.getName() + ". Choose the folder " + Files.GAME + ", with everything that is in it (files/LocalData/Patch)."); return; }
         if (game.equals(files.game) || game.getPath().startsWith(files.base.getPath() + "/")) { prepare(); return; }
         android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle("Add the game's files?").setMessage("Move: at once, and no more space is needed. The folder is then in Lightkeeper and no longer where it was.\n\nCopy: takes a while, and about 20 GB more space.")

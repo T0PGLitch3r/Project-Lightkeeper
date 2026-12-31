@@ -55,6 +55,8 @@ public final class Helper extends ContentProvider implements Files.Source {
         if (!"sendBinder".equals(method) || extras == null) return null;
         extras.setClassLoader(BinderContainer.class.getClassLoader());
         BinderContainer c = extras.getParcelable("moe.shizuku.privileged.api.intent.extra.BINDER");
+        IBinder old = shizuku;
+        if (old != null && old.pingBinder()) return new Bundle();  // it is given more than once, and may be told of us only once
         if (c != null && c.binder != null) try {
             final Bundle who = new Bundle();
             who.putInt("shizuku:attach-api-version", 13);
