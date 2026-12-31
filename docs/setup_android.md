@@ -33,13 +33,26 @@ Your own emotes stay in `Lightkeeper/emotes`.
 
 ## A backup, for a new phone or if the game is gone
 
-**Back up to Google Drive** on the first page writes your game's files, the parts of its app that are needed and your save to your own Google Drive. Lightkeeper itself does not sign in
-anywhere: Android asks where to save, and you choose Drive and a folder there. A big game is split into up to six parts, and it asks once for each. After that it runs in the background with a bar
-in the notifications, and says when it is done. Google Drive uploads the parts by itself; until then it keeps a copy of them on the phone, so with little space it takes several goes.
-A free Google account may be too small for a whole game. Look in Drive if all parts are there before you delete anything, and do not share them: it is your own copy of the game.
+**Back up** on the first page writes your game's files, the parts of its app that are needed and your save to a place of your own. Which one, you choose on the page **Settings** under
+**Upload provider**. Lightkeeper itself does not sign in anywhere: it gives the backup to the app of that provider, which has to be installed and signed in.
 
-To get it back, on this phone or a new one: install Lightkeeper, press **Restore a backup**, open Google Drive in the file chooser and mark all the parts. They can come in any order and in several
-goes; the app says which ones are missing. Destiny: Rising does not have to be installed. Then press **Set up**, as the first time.
+| Provider | Free space (it can change) | How it works |
+| --- | --- | --- |
+| Google Drive | 15 GB, with Gmail and Photos | Android asks where to save |
+| MEGA | about 20 GB | Android asks where to save; leave MEGA open until its uploads are done |
+| OneDrive | 5 GB | Android asks where to save, if the app is in the menu there |
+| Dropbox | 2 GB | Android asks where to save, if the app is in the menu there |
+| MediaFire | about 10 GB | the parts are shared with its app, 1 GB each |
+| This phone, SD card or USB | what is free | Android asks where to save |
+| Another app | | in the file chooser, or by sharing |
+
+A big game is split into parts. Where Android asks where to save, it asks once for each part; then it runs in the background with a bar in the notifications, and says when it is done. The app
+there uploads the parts by itself; until then it keeps a copy of them on the phone, so with little space it takes several goes. Look there if all parts are complete before you delete anything,
+and do not share them: it is your own copy of the game.
+
+To get it back, on this phone or a new one: install Lightkeeper, press **Restore a backup**, open the place in the file chooser and mark all the parts. MediaFire is not in the file chooser:
+download the parts with its app first, and then choose them in Downloads. They can come in any order and in several goes; the app says which ones are missing. Destiny: Rising does not have to
+be installed. Then press **Set up**, as the first time.
 
 ## With the files of the Windows version
 

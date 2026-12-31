@@ -343,7 +343,9 @@ final class Files {
     }
 
     // ---- the backup (Backup.java) ----
-    private File list() { return new File(home, "backup/list.txt"); }
+    /** One for each size of the parts, so that a backup to one place can go on after one to another. */
+    File list(Cloud c) { return new File(home, "backup" + (c.most == Cloud.ALL[0].most ? "" : "-" + (c.most >> 20)) + "/list.txt"); }
+    private File list() { return list(Cloud.now(context)); }
     private String key() {
         StringBuilder s = new StringBuilder(version());
         for (File f : apps()) s.append(' ').append(f.getPath()).append(' ').append(f.length());
@@ -351,7 +353,7 @@ final class Files {
     }
     /** The one that was made last, if the game is still the same and it is not older than three days; null: a new one has to be made. */
     Backup backup() {
-        Backup b = Backup.load(list());
+        Backup b = Backup.load(list(), Cloud.now(context).most);
         return b != null && b.key.equals(key()) && System.currentTimeMillis() - list().lastModified() < 3 * 86400000L ? b : null;
     }
     private static boolean left(String name) { return name.startsWith("LocalData/Log/") || name.startsWith("Global.VkPipeline") || name.contains("/Global.VkPipeline") || name.endsWith(".part") || name.contains("\n") || name.contains("\t"); }
@@ -361,7 +363,8 @@ final class Files {
         delete(dir);
         dir.mkdirs();
         Backup b = new Backup();
-        b.id = new java.text.SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date());
+        b.most = Cloud.now(context).most;
+        b.id = new java.text.SimpleDateFormat("yyyy-MM-dd HHmmss", Locale.US).format(new Date());
         List<File> l = new ArrayList<>();
         all(game, l);
         Collections.sort(l);

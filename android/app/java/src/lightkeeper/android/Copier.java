@@ -12,7 +12,7 @@ import java.util.*;
  * screen is off, shows a notification with a bar meanwhile, and another one at the end.
  */
 public final class Copier extends Service {
-    static final int BACKUP = 1, RESTORE = 2;
+    static final int BACKUP = 1, RESTORE = 2, LEND = 3;  // LEND: another app reads the parts by itself (Backups.java), and this only keeps us running and shows how far it is
     private static final int RUNS = 1, ENDED = 2;
     private static final String CHANNEL = "backup", STOP = "stop";
     // For the first page, which is in the same process
@@ -24,9 +24,11 @@ public final class Copier extends Service {
     /** parts: the number of each one, when they are written. */
     static void start(Context c, int kind, ArrayList<Uri> places, int[] parts) {
         Intent i = new Intent(c, Copier.class).putExtra("kind", kind).putExtra("parts", parts).addFlags(kind == BACKUP ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION : Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        ClipData d = ClipData.newRawUri("parts", places.get(0));  // the right to use them goes with it, also when the page is closed
-        for (Uri u : places.subList(1, places.size())) d.addItem(new ClipData.Item(u));
-        i.setClipData(d);
+        if (!places.isEmpty()) {
+            ClipData d = ClipData.newRawUri("parts", places.get(0));  // the right to use them goes with it, also when the page is closed
+            for (Uri u : places.subList(1, places.size())) d.addItem(new ClipData.Item(u));
+            i.setClipData(d);
+        }
         for (Uri u : places) try { c.getContentResolver().takePersistableUriPermission(u, i.getFlags() & 3); } catch (RuntimeException e) { /* not every app gives it for longer: then the service has it while it runs */ }
         Copier.kind = kind;
         what = "One moment";
@@ -39,24 +41,34 @@ public final class Copier extends Service {
     static void stop() { stop = true; }
     /** Which parts of this backup have been written. */
     static Set<String> done(Context c, String id) {
-        SharedPreferences s = c.getSharedPreferences("backup", MODE_PRIVATE);
-        return id.equals(s.getString("id", "")) ? new HashSet<>(s.getStringSet("done", new HashSet<String>())) : new HashSet<String>();
+        SharedPreferences s = Cloud.saved(c);
+        Set<String> old = id.equals(s.getString("id", "")) ? s.getStringSet("done", null) : null;  // from before there were several places
+        return new HashSet<>(s.getStringSet("done " + id, old != null ? old : new HashSet<String>()));
     }
 
+    static void wrote(Context c, String id, int part, Uri place) {
+        synchronized (Copier.class) {
+            Set<String> done = done(c, id);
+            done.add("" + part);
+            SharedPreferences.Editor e = Cloud.saved(c).edit().putStringSet("done " + id, done);
+            if (place != null) e.putString("part" + part + " " + id, place.toString()); else e.remove("part" + part + " " + id);
+            e.commit();
+        }
+    }
     /** What was written is forgotten: the next backup writes all parts. */
-    static void forget(Context c) { c.getSharedPreferences("backup", MODE_PRIVATE).edit().clear().commit(); }
+    static void forget(Context c, String id) { Cloud.saved(c).edit().putStringSet("done " + id, new HashSet<String>()).commit(); }
     /** Asks the place of each part if it is still there, and forgets those that the player has deleted. It can take a moment. If the app there does not tell us, the part counts as written. */
     static void check(Context c, String id) {
-        SharedPreferences s = c.getSharedPreferences("backup", MODE_PRIVATE);
+        SharedPreferences s = Cloud.saved(c);
         Set<String> done = done(c, id), left = new HashSet<>(done);
         for (String n : done) {
-            String at = s.getString("part" + n, null);
+            String at = s.getString("part" + n + " " + id, id.equals(s.getString("id", "")) ? s.getString("part" + n, null) : null);
             if (at == null) continue;
             try (android.database.Cursor q = c.getContentResolver().query(Uri.parse(at), new String[] { "document_id" }, null, null, null)) { if (q != null && q.getCount() == 0) left.remove(n); }
             catch (SecurityException e) { /* we may not ask any more */ }
             catch (RuntimeException e) { if (e.getCause() instanceof FileNotFoundException || String.valueOf(e.getMessage()).contains("FileNotFound")) left.remove(n); }
         }
-        if (left.size() < done.size()) s.edit().putStringSet("done", left).commit();
+        if (left.size() < done.size()) s.edit().putStringSet("done " + id, left).commit();
     }
 
     private NotificationManager manager() { return (NotificationManager) getSystemService(NOTIFICATION_SERVICE); }
@@ -75,7 +87,7 @@ public final class Copier extends Service {
     }
     private Notification running(int kind) {
         PendingIntent end = PendingIntent.getService(this, 1, new Intent(this, Copier.class).setAction(STOP), 0x04000000);
-        return builder(kind == BACKUP ? android.R.drawable.stat_sys_upload : android.R.drawable.stat_sys_download, kind == BACKUP ? "Backing up the game" : "Restoring the game", what + ", " + thousandth / 10 + " %")
+        return builder(kind != RESTORE ? android.R.drawable.stat_sys_upload : android.R.drawable.stat_sys_download, kind != RESTORE ? "Backing up the game" : "Restoring the game", what + ", " + thousandth / 10 + " %")
             .setProgress(1000, thousandth, thousandth == 0).setOngoing(true).setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null, "Stop", end).build()).build();
     }
 
@@ -90,17 +102,17 @@ public final class Copier extends Service {
             String title, text;
             boolean well = false;
             try {
-                text = kind == BACKUP ? backup(i) : restore(i);
-                title = kind == BACKUP ? "The backup is written" : "The backup is restored";
+                text = kind == LEND ? lend(i) : kind == BACKUP ? backup(i) : restore(i);
+                title = kind == LEND ? "The backup is handed over" : kind == BACKUP ? "The backup is written" : "The backup is restored";
                 well = true;
-            } catch (Stopped e) { title = "Stopped"; text = kind == BACKUP ? "The backup is not complete. Press \"Back up to Google Drive\" to go on with the parts that are missing." : "Not everything is restored yet. Press \"Restore a backup\" to go on."; }
+            } catch (Stopped e) { title = "Stopped"; text = kind != RESTORE ? "The backup is not complete. Press the backup button to go on with the parts that are missing." : "Not everything is restored yet. Press \"Restore a backup\" to go on."; }
             catch (Files.Problem | IOException | RuntimeException e) {
-                title = kind == BACKUP ? "The backup is not complete" : "Not everything is restored yet";
-                text = (e.getMessage() == null ? e.toString() : e.getMessage()) + (kind == BACKUP ? "\nPress \"Back up to Google Drive\" to go on with the parts that are missing." : "");
+                title = kind != RESTORE ? "The backup is not complete" : "Not everything is restored yet";
+                text = (e.getMessage() == null ? e.toString() : e.getMessage()) + (kind != RESTORE ? "\nPress the backup button to go on with the parts that are missing." : "");
                 Files.note(new File(getFilesDir(), "state/overlay.txt"), title + ": " + e);
             }
             stopForeground(true);
-            manager().notify(ENDED, builder(well ? kind == BACKUP ? android.R.drawable.stat_sys_upload_done : android.R.drawable.stat_sys_download_done : android.R.drawable.stat_notify_error, title, text).setAutoCancel(true).build());
+            manager().notify(ENDED, builder(well ? kind != RESTORE ? android.R.drawable.stat_sys_upload_done : android.R.drawable.stat_sys_download_done : android.R.drawable.stat_notify_error, title, text).setAutoCancel(true).build());
             ended = title + ". " + text;
             Copier.kind = 0;
             if (awake.isHeld()) awake.release();
@@ -128,6 +140,7 @@ public final class Copier extends Service {
         Backup b = new Files(this).backup();
         if (b == null) throw new Files.Problem("The game has changed. Start the backup again.");
         int[] parts = i.getIntArrayExtra("parts");
+        Cloud cloud = Cloud.now(this);
         ClipData c = i.getClipData();
         long all = 0, before = 0;
         for (int n : parts) all += b.length(n);
@@ -140,13 +153,38 @@ public final class Copier extends Service {
             } catch (Halt e) { drop(to); throw new Stopped(); }
             catch (IOException | RuntimeException e) { drop(to); throw new IOException("Part " + n + ": " + e.getMessage(), e); }
             before += b.length(n);
-            Set<String> done = done(this, b.id);
-            done.add("" + n);
-            getSharedPreferences("backup", MODE_PRIVATE).edit().putString("id", b.id).putStringSet("done", done).putString("part" + n, to.toString()).commit();
+            wrote(this, cloud.key(b), n, cloud.asks() ? to : null);
+            if (!cloud.id.equals("mega")) Cloud.saved(this).edit().putString("place " + cloud.id, to.toString()).commit();
         }
-        int left = b.parts() - done(this, b.id).size();
-        return left > 0 ? "Still to come: " + left + (left == 1 ? " part." : " parts.") + " Wait until Google Drive has uploaded these, then press \"Back up to Google Drive\" again."
-            : "Google Drive has all " + b.parts() + " parts now and uploads them by itself. Before you delete anything, look in Drive if they are all there.";
+        int left = b.parts() - done(this, cloud.key(b)).size();
+        boolean here = cloud.id.equals("phone");
+        return left > 0 ? "Still to come: " + left + (left == 1 ? " part." : " parts.") + (here ? "" : " Wait until " + cloud.called() + " has uploaded these.") + " Then press the backup button again."
+            : here ? "All " + b.parts() + " parts are where you wanted them. Best copy them to another device, too."
+            : "All " + b.parts() + " parts are with " + cloud.called() + " now, which uploads them by itself. Before you delete anything, look there if they are all complete." + (cloud.id.equals("mega") ? " Leave MEGA open until then." : "");
+    }
+    /** Until the other app has read all of them and closed them; some read everything twice, first to check it. */
+    private String lend(Intent i) throws IOException, Files.Problem {
+        Backup b = new Files(this).backup();
+        if (b == null) throw new Files.Problem("The game has changed. Start the backup again.");
+        int[] parts = i.getIntArrayExtra("parts");
+        Cloud cloud = Cloud.now(this);
+        long all = 0;
+        for (int n : parts) all += b.length(n);
+        Files.Progress p = progress(LEND, 0, all);
+        for (;;) {
+            long read = 0, quiet = SystemClock.elapsedRealtime() - Backups.last;
+            int whole = 0;
+            for (int n : parts) { Long k = Backups.far.get(n); if (k == null) continue; read += Math.min(k, b.length(n)); if (k >= b.length(n)) whole++; }
+            try { p.at(whole + " of " + parts.length + " read by " + cloud.called(), read, all); } catch (Halt e) { Backups.stop = true; throw new Stopped(); }
+            if (whole == parts.length && Backups.open.get() <= 0 && quiet > 120000) break;
+            if (quiet > 900000) {
+                if (whole == parts.length) break;
+                throw new Files.Problem(cloud.called() + " has read " + whole + " of " + parts.length + " parts, and nothing for a quarter of an hour. Look there what it says.");
+            }
+            SystemClock.sleep(500);
+        }
+        int left = b.parts() - done(this, cloud.key(b)).size();
+        return (left > 0 ? "Still to come: " + left + (left == 1 ? " part. " : " parts. ") + "Press the backup button again for the rest. " : "") + "Before you delete anything, look in " + (cloud.app == null ? "the other app" : cloud.name) + " if all parts are there.";
     }
     /** Half a part is of no use to anybody. */
     private void drop(Uri u) { try { android.provider.DocumentsContract.deleteDocument(getContentResolver(), u); } catch (Exception e) { /* then it stays */ } }

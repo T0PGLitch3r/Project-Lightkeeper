@@ -12,8 +12,8 @@ import org.json.*;
  * something in the menu there. So there is nothing to save, and nothing here needs the game's files to be ready.
  */
 final class Pages implements MenuView.Player {
-    static final String MODS = "mods", GRAPHICS = "graphics", ADD = "mod_add", REMOVE = "mod_remove_";
-    /** Adds a mod, or takes away the one whose id is behind REMOVE. */
+    static final String MODS = "mods", GRAPHICS = "graphics", ADD = "mod_add", REMOVE = "mod_remove_", CLOUD = "cloud_choose";
+    /** Adds a mod, or takes away the one whose id is behind REMOVE; CLOUD: asks where backups go. */
     interface Adder { void mod(String what); }
     final MenuView view;
     private final String name;
@@ -67,6 +67,9 @@ final class Pages implements MenuView.Player {
             if (missing.length() > 0) s.append(there.length() > 0 ? "head|You can add\n" : "head|No mods yet\n").append(missing)
                 .append("note|Download the file to this phone, press Add mod and choose it. Leave it zipped.\n");
             s.append("button|" + ADD + "|Add mod|\n");
+        } else {
+            s.append("head|Backup\ninfo|cloud|Upload provider|").append(Cloud.now(files.context).name).append("\nbutton|" + CLOUD + "|Change the upload provider|\n")
+                .append("note|Where \"Back up\" on the first page sends your game's files. Restoring works with a backup from any of them.\n");
         }
         for (int i = 0; i < rows.length() && menu; i++) {
             JSONObject r = rows.optJSONObject(i);
@@ -89,7 +92,7 @@ final class Pages implements MenuView.Player {
 
     // ---- the player ----
     @Override public void tell(String id, String v) {
-        if (id.equals(ADD) || id.startsWith(REMOVE)) { adder.mod(id); return; }
+        if (id.equals(ADD) || id.startsWith(REMOVE) || id.equals(CLOUD)) { adder.mod(id); return; }
         try {
             boolean all = v.equals("press");  // the only button of each page: everything as it was
             for (int i = 0; i < rows.length(); i++) {

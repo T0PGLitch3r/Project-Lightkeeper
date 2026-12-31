@@ -85,7 +85,7 @@ public final class Start extends Activity {
                 .setMessage((menu ? "Your save, spots and settings stay." : "Your own files in the folder emotes stay.") + " You can add it again at any time.")
                 .setNegativeButton("Cancel", null).setPositiveButton("Remove", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { change(null, id); } }).show();
         } });
-        graphics = new Pages(this, files, Pages.GRAPHICS, null);
+        graphics = new Pages(this, files, Pages.GRAPHICS, new Pages.Adder() { @Override public void mod(String what) { cloud(); } });
         pages = new View[] { s, mods.view, graphics.view };
         FrameLayout f = new FrameLayout(this);
         int most = getResources().getDisplayMetrics().widthPixels > dp(600) ? dp(560) : ViewGroup.LayoutParams.MATCH_PARENT;  // a wide screen: not from edge to edge
@@ -294,7 +294,7 @@ public final class Start extends Activity {
         int kind = Copier.kind;
         if (kind != 0) {
             resting = true;
-            copying.setText((kind == Copier.BACKUP ? "Backing up: " : "Restoring: ") + Copier.what.toLowerCase(java.util.Locale.US) + ", " + Copier.thousandth / 10 + " %\nYou can use other apps or switch the screen off. A notification says when it is done.");
+            copying.setText((kind == Copier.RESTORE ? "Restoring: " : "Backing up: ") + (kind == Copier.LEND ? Copier.what : Copier.what.toLowerCase(java.util.Locale.US)) + ", " + Copier.thousandth / 10 + " %\nYou can use other apps or switch the screen off. A notification says when it is done.");
             far.setIndeterminate(Copier.thousandth == 0);
             far.setProgress(Copier.thousandth);
             copying.setVisibility(View.VISIBLE);
@@ -313,20 +313,43 @@ public final class Start extends Activity {
     }
     @Override protected void onPause() { seen = false; main.removeCallbacks(look); super.onPause(); }
 
+    /** The page Settings: where backups go. */
+    private void cloud() {
+        if (Copier.kind != 0) { tell("A backup is running. Wait until it is done, or stop it first."); return; }
+        String[] names = new String[Cloud.ALL.length];
+        int on = 0;
+        for (int i = 0; i < names.length; i++) { names[i] = Cloud.ALL[i].name + (Cloud.ALL[i].there(this) ? "" : " (not installed)"); if (Cloud.ALL[i] == Cloud.now(this)) on = i; }
+        new android.app.AlertDialog.Builder(this).setTitle("Upload provider").setNegativeButton("Cancel", null).setSingleChoiceItems(names, on, new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int i) {
+            d.dismiss();
+            Cloud.ALL[i].choose(Start.this);
+            graphics.show();
+            if (ready && !busy && files.own()) safe.setText(Cloud.ALL[i].button());
+            if (!Cloud.ALL[i].there(Start.this)) install(Cloud.ALL[i]);
+        } }).show();
+    }
+    private void install(final Cloud c) {
+        new android.app.AlertDialog.Builder(this).setMessage(c.name + " is not installed on this phone. Install its app and sign in there; Lightkeeper then gives it the backup.")
+            .setNegativeButton("Later", null).setPositiveButton("Get " + c.name, new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + c.app))); } catch (ActivityNotFoundException e) { look("https://play.google.com/store/apps/details?id=" + c.app); }
+            } }).show();
+    }
+
     private void backup() {
         if (busy) return;
+        final Cloud cloud = Cloud.now(this);
+        if (!cloud.there(this)) { install(cloud); return; }
         final Backup b = files.backup();
         if (b != null) {
-            if (Copier.done(this, b.id).isEmpty()) { offer(b); return; }
+            if (!cloud.asks() || Copier.done(this, cloud.key(b)).isEmpty()) { offer(b); return; }
             Toast.makeText(this, "Looking which parts are there", Toast.LENGTH_SHORT).show();
             new Thread() { @Override public void run() {
-                Copier.check(Start.this, b.id);
+                Copier.check(Start.this, cloud.key(b));
                 runOnUiThread(new Runnable() { @Override public void run() { if (seen && !busy && Copier.kind == 0) offer(b); } });
             } }.start();
             return;
         }
         new android.app.AlertDialog.Builder(this).setTitle("Back up the game")
-            .setMessage("All of your game's files, the parts of its app that Lightkeeper needs, and your save go to your own Google Drive. If it is too big for one file, it is split into parts. To get them back on this phone or a " +
+            .setMessage("All of your game's files, the parts of its app that Lightkeeper needs, and your save go to " + (cloud.app == null ? "the place that you choose" : "your own " + cloud.name) + ". If it is too big for one file, it is split into parts. To get them back on this phone or a " +
                 "new one, install Lightkeeper and press \"Restore a backup\".\n\nIt is your own copy of the game: do not share it.\n\nFirst the files are checked. That takes a minute or two.")
             .setNegativeButton("Cancel", null).setPositiveButton("Go on", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
                 work(new Work() { @Override public void run() throws IOException, Files.Problem { files.backup(progress()); } },
@@ -338,9 +361,11 @@ public final class Start extends Activity {
     private final java.util.ArrayList<Uri> places = new java.util.ArrayList<>();
     private static String gb(long n) { return String.format(java.util.Locale.US, "%.1f GB", n / 1e9); }
     private void offer(final Backup b) {
-        java.util.Set<String> done = Copier.done(this, b.id);
+        final Cloud cloud = Cloud.now(this);
+        java.util.Set<String> done = Copier.done(this, cloud.key(b));
         boolean over = done.size() >= b.parts();
-        // Google Drive keeps a copy of each part on the phone until it is uploaded: no more than there is room for
+        if (cloud.shares()) { share(b, cloud, done); return; }
+        // An app like Google Drive keeps a copy of each part on the phone until it is uploaded: no more than there is room for
         long free = new StatFs(getFilesDir().getPath()).getAvailableBytes() - (1L << 30), left = 0, now_ = 0;
         final java.util.ArrayList<Integer> l = new java.util.ArrayList<>();
         for (int i = 1; i <= b.parts(); i++) {
@@ -348,15 +373,15 @@ public final class Start extends Activity {
             left += b.length(i);
             if (now_ + b.length(i) <= free) { l.add(i); now_ += b.length(i); }
         }
-        if (l.isEmpty()) { tell("Google Drive keeps a copy of each part on the phone until it is uploaded, and there is no room for one now: " + gb(b.length(1)) + " are needed. If Drive is still uploading, wait until it is done."); return; }
+        if (l.isEmpty()) { tell("There is no room for a part now: " + gb(b.length(1)) + " are needed" + (cloud.id.equals("phone") ? "." : ", because " + cloud.called() + " keeps a copy of each part on the phone until it is uploaded. If it is still uploading, wait until it is done.")); return; }
         String n = l.size() == 1 ? "1 part" : l.size() + " parts";
         android.app.AlertDialog.Builder ask = new android.app.AlertDialog.Builder(this);
-        if (!over && !done.isEmpty()) ask.setNeutralButton("Start over", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { Copier.forget(Start.this); offer(b); } });
+        if (!over && !done.isEmpty()) ask.setNeutralButton("Start over", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { Copier.forget(Start.this, cloud.key(b)); offer(b); } });
         ask.setTitle("Your backup: " + gb(b.all) + ", " + (b.parts() == 1 ? "1 part" : b.parts() + " parts"))
-            .setMessage((over ? "All parts have been written already. You can do it again.\n\n" : done.isEmpty() ? "" : done.size() + (done.size() == 1 ? " of them is" : " of them are") + " written already, so only the rest is left. Have you deleted them from Google Drive? Then press Start over.\n\n") +
-                (now_ < left ? "The phone has room for " + n + " now. Do the others when Google Drive has uploaded these.\n\n" : "") +
-                "Next, Android asks where to save " + (l.size() == 1 ? "it" : "each part, " + l.size() + " times") + ": open the menu at the top left, choose Drive and a folder, and press Save.\n\n" +
-                "Then it runs by itself, in the background. Your Drive needs " + gb(left) + " of free space; a free account has 15 GB in all, together with Gmail and Google Photos. What you have deleted there still counts until you empty its bin.")
+            .setMessage((over ? "All parts have been written already. You can do it again.\n\n" : done.isEmpty() ? "" : done.size() + (done.size() == 1 ? " of them is" : " of them are") + " written already, so only the rest is left. Have you deleted them there? Then press Start over.\n\n") +
+                (now_ < left ? "The phone has room for " + n + " now. Do the others later" + (cloud.id.equals("phone") ? "" : ", when " + cloud.called() + " has uploaded these") + ".\n\n" : "") +
+                "Next, Android asks where to save " + (l.size() == 1 ? "it" : "each part, " + l.size() + " times") + ": open the menu at the top left, choose " + (cloud.app == null ? "a place" : cloud.name) + " and a folder, and press Save.\n\n" +
+                "Then it runs by itself, in the background. It needs " + gb(left) + " of free space there. " + cloud.note)
             .setNegativeButton("Cancel", null).setPositiveButton("Choose where", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
                 now = b;
                 wanted.clear();
@@ -373,7 +398,8 @@ public final class Start extends Activity {
     }
     private void where() {
         Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, now.name(wanted.get(places.size())));
-        if (!places.isEmpty()) i.putExtra("android.provider.extra.INITIAL_URI", places.get(places.size() - 1));  // the same folder again
+        Uri first = places.isEmpty() ? Cloud.now(this).start(this) : places.get(places.size() - 1);  // the same folder again
+        if (first != null) i.putExtra("android.provider.extra.INITIAL_URI", first);
         try { startActivityForResult(i, SAVE); } catch (ActivityNotFoundException e) { tell("This phone has no app to choose a place with."); }
     }
     private void place(int result, Intent data) {
@@ -389,6 +415,38 @@ public final class Start extends Activity {
             .setNegativeButton("Write only these", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { write(); } })
             .setPositiveButton("Go on choosing", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { where(); } }).show();
     }
+    /** For an app that is not in the file chooser: it reads the parts itself, and shows how far it is. */
+    private void share(final Backup b, final Cloud cloud, java.util.Set<String> done) {
+        notes();
+        boolean over = done.size() >= b.parts();
+        final java.util.ArrayList<Integer> l = new java.util.ArrayList<>();
+        for (int i = 1; i <= b.parts(); i++) if (over || !done.contains("" + i)) l.add(i);
+        final int few = Math.min(3, l.size());
+        android.app.AlertDialog.Builder d = new android.app.AlertDialog.Builder(this).setTitle("Your backup: " + gb(b.all) + ", " + (b.parts() == 1 ? "1 part" : b.parts() + " parts"))
+            .setMessage((over ? cloud.called() + " has read all parts already. You can send them again.\n\n" : done.isEmpty() ? "" : cloud.called() + " has read " + done.size() + " of them already.\n\n") +
+                "This app takes files only by sharing, so " + cloud.called() + " reads and uploads the parts by itself. Lightkeeper shows how much of them it has read; how much is uploaded, only " + cloud.called() + " knows. Leave both apps open until it is done. If it does not get on with many parts at once, send a few at a time.\n\n" + cloud.note)
+            .setPositiveButton(l.size() == 1 ? "Send it" : "Send all " + l.size(), new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { send(b, cloud, l); } });
+        if (l.size() > few) d.setNegativeButton("Send " + few, new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { send(b, cloud, l.subList(0, few)); } });
+        if (!over && !done.isEmpty()) d.setNeutralButton("Start over", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { Copier.forget(Start.this, cloud.key(b)); offer(b); } });
+        else d.setNeutralButton("Cancel", null);
+        d.show();
+    }
+    private void send(Backup b, Cloud cloud, java.util.List<Integer> parts) {
+        java.util.ArrayList<Uri> l = new java.util.ArrayList<>();
+        int[] these = new int[parts.size()];
+        for (int k = 0; k < these.length; k++) { these[k] = parts.get(k); l.addAll(Backups.uris(b, cloud, these[k], these[k])); }
+        Backups.far.clear();
+        Backups.stop = false;
+        Backups.last = SystemClock.elapsedRealtime();
+        Copier.start(this, Copier.LEND, new java.util.ArrayList<Uri>(), these);  // so that Android does not end us while the other app still reads
+        Intent i = new Intent(l.size() == 1 ? Intent.ACTION_SEND : Intent.ACTION_SEND_MULTIPLE).setType("application/octet-stream").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (l.size() == 1) i.putExtra(Intent.EXTRA_STREAM, l.get(0)); else i.putParcelableArrayListExtra(Intent.EXTRA_STREAM, l);
+        ClipData c = ClipData.newRawUri("backup", l.get(0));
+        for (Uri u : l.subList(1, l.size())) c.addItem(new ClipData.Item(u));
+        i.setClipData(c);
+        try { startActivity(cloud.app != null ? new Intent(i).setPackage(cloud.app) : Intent.createChooser(i, "Send the backup to")); }
+        catch (ActivityNotFoundException | SecurityException e) { startActivity(Intent.createChooser(i, cloud.name + " does not take these files. Send them to")); }
+    }
     private void write() {
         int[] n = new int[places.size()];
         for (int i = 0; i < n.length; i++) n[i] = wanted.get(i);
@@ -400,7 +458,7 @@ public final class Start extends Activity {
         if (busy) return;
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PARTS); }
         catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with."); return; }
-        Toast.makeText(this, "Open Google Drive in the menu, and mark all parts of the backup", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "Choose the place in the menu at the top left, and mark all parts of the backup. MediaFire is not there: download the parts with its app first", Toast.LENGTH_LONG).show();
     }
     private void parts(Intent data) {
         java.util.TreeMap<String, Uri> l = new java.util.TreeMap<>();  // in the order of their names
@@ -448,7 +506,7 @@ public final class Start extends Activity {
             again = null;
             boolean update = ready && files.own();
             other.setText(update ? "Update the game's files" : "Choose the folder myself");
-            safe.setText(update ? "Back up to Google Drive" : "Restore a backup");
+            safe.setText(update ? Cloud.now(Start.this).button() : "Restore a backup");
             if (update || missing != null && !missing.app) safe.setVisibility(View.VISIBLE);
             follow();
             if (update || missing != null && !missing.app) other.setVisibility(View.VISIBLE);

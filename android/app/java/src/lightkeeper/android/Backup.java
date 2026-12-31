@@ -6,8 +6,8 @@ import java.util.zip.CRC32;
 
 /**
  * A backup of the player's own game: its files, the parts of its app that are needed, and the save. It is one long row of files, cut into at most six
- * parts. No part is ever a file on the phone: Copier.java writes it to where the player wants it (Google Drive), out of the files where they are. Only
- * small files, which the game changes, are copied first.
+ * parts, or more if the place takes no large files (Cloud.java). No part is ever a file of ours: Copier.java writes it to where the player wants it, or
+ * Backups.java makes it while another app reads it, out of the files where they are. Only small files, which the game changes, are copied first.
  *
  * A part is text, then bytes: "LKBACKUP1", the backup's id, "part of start length checksum", the number of files, "size name" for each, and then
  * its piece of the row. So any part can be restored first, and what is missing is known.
@@ -24,7 +24,8 @@ final class Backup {
     String id, key;
     long all;
     long[] sums;
-    private long size() { long n = LEAST; while (n * MOST < all) n *= 2; return n; }
+    long most = 4L << 30;  // for a part
+    private long size() { long n = LEAST; while (n * MOST < all && n < most) n = Math.min(most, n * 2); return n; }
 
     void add(String name, File from) { long n = from.length(); list.add(new Entry(name, n, all, from)); all += n; }
     int parts() { return (int) Math.max(1, (all + size() - 1) / size()); }
@@ -100,12 +101,13 @@ final class Backup {
             for (Entry e : list) w.write(e.name + "\t" + e.from.getPath() + "\n");
         }
     }
-    /** What save() has written; null if it is not there, or its files are not as they were. */
-    static Backup load(File from) {
+    /** What save() has written; null if it is not there, its files are not as they were, or its parts have another size. */
+    static Backup load(File from, long most) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(from), "UTF-8"))) {
             Backup b = new Backup();
             b.id = r.readLine();
             b.key = r.readLine();
+            b.most = most;
             String[] s = r.readLine().trim().split(" ");
             for (String l; (l = r.readLine()) != null; ) { String[] q = l.split("\t"); File f = new File(q[1]); if (!f.exists()) return null; b.add(q[0], f); }
             b.sums = new long[s.length];
