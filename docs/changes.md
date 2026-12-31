@@ -1,5 +1,15 @@
 # What has changed
 
+## v2.3 (not released yet)
+
+**Added**
+
+- All that is new in KIexster's Lightkeeper up to 31 December 2026: fireteams, PvP matches with bots, Packs with their Wolf Den, Front Lines and public events, the passes of earlier acts, the Journey bundles,
+  M.I.N.D., and much more. On a PC, press **Prepare** once more: the server needs more tables of your game. On a phone, press **Set up** once more
+- Android: no PC is needed any more. The app takes the game's own files from the phone, and makes the server's files itself ([how](setup_android.md))
+- Android: a backup of your own game in parts, to Google Drive, MEGA, MediaFire, OneDrive, Dropbox, the phone or another app, and back
+- Android: emotes are added on the page **Mods**, as a `.bin` pack or `.bvh` files
+
 ## Custom emotes v2.3
 
 A new `Lightkeeper-custom-emotes.zip` only. It goes with Lightkeeper v2.2 and later.

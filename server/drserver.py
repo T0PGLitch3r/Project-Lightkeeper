@@ -380,7 +380,8 @@ async def main():
     ap.add_argument("--voice", action="store_true", help="voice in the fireteam; every game must run with --voice, too")
     a = ap.parse_args()
     global PKI, CONTENT_DIR, DUMP_PATCH_DIR
-    CONTENT_DIR, DUMP_PATCH_DIR = content_paths(a.root or ROOT, a.dump)
+    if a.root or a.dump:  # else they stay: a phone has set its own (android/app/server/phone.py)
+        CONTENT_DIR, DUMP_PATCH_DIR = content_paths(a.root or ROOT, a.dump)
     LOG = open(a.log, "a", encoding="utf-8")
     PKI = Pki(os.path.join(os.path.dirname(os.path.abspath(a.log)), "server_pki"))
     # The game's OpenSSL reads the default CA file /usr/local/ssl/cert.pem, which drloader maps to
