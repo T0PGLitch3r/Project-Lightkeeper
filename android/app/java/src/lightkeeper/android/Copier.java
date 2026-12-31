@@ -43,6 +43,22 @@ public final class Copier extends Service {
         return id.equals(s.getString("id", "")) ? new HashSet<>(s.getStringSet("done", new HashSet<String>())) : new HashSet<String>();
     }
 
+    /** What was written is forgotten: the next backup writes all parts. */
+    static void forget(Context c) { c.getSharedPreferences("backup", MODE_PRIVATE).edit().clear().commit(); }
+    /** Asks the place of each part if it is still there, and forgets those that the player has deleted. It can take a moment. If the app there does not tell us, the part counts as written. */
+    static void check(Context c, String id) {
+        SharedPreferences s = c.getSharedPreferences("backup", MODE_PRIVATE);
+        Set<String> done = done(c, id), left = new HashSet<>(done);
+        for (String n : done) {
+            String at = s.getString("part" + n, null);
+            if (at == null) continue;
+            try (android.database.Cursor q = c.getContentResolver().query(Uri.parse(at), new String[] { "document_id" }, null, null, null)) { if (q != null && q.getCount() == 0) left.remove(n); }
+            catch (SecurityException e) { /* we may not ask any more */ }
+            catch (RuntimeException e) { if (e.getCause() instanceof FileNotFoundException || String.valueOf(e.getMessage()).contains("FileNotFound")) left.remove(n); }
+        }
+        if (left.size() < done.size()) s.edit().putStringSet("done", left).commit();
+    }
+
     private NotificationManager manager() { return (NotificationManager) getSystemService(NOTIFICATION_SERVICE); }
     private Notification.Builder builder(int icon, String title, String text) {
         Notification.Builder b;
@@ -126,7 +142,7 @@ public final class Copier extends Service {
             before += b.length(n);
             Set<String> done = done(this, b.id);
             done.add("" + n);
-            getSharedPreferences("backup", MODE_PRIVATE).edit().putString("id", b.id).putStringSet("done", done).commit();
+            getSharedPreferences("backup", MODE_PRIVATE).edit().putString("id", b.id).putStringSet("done", done).putString("part" + n, to.toString()).commit();
         }
         int left = b.parts() - done(this, b.id).size();
         return left > 0 ? "Still to come: " + left + (left == 1 ? " part." : " parts.") + " Wait until Google Drive has uploaded these, then press \"Back up to Google Drive\" again."

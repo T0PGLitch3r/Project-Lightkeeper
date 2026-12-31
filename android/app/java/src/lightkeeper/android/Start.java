@@ -315,8 +315,16 @@ public final class Start extends Activity {
 
     private void backup() {
         if (busy) return;
-        Backup b = files.backup();
-        if (b != null) { offer(b); return; }
+        final Backup b = files.backup();
+        if (b != null) {
+            if (Copier.done(this, b.id).isEmpty()) { offer(b); return; }
+            Toast.makeText(this, "Looking which parts are there", Toast.LENGTH_SHORT).show();
+            new Thread() { @Override public void run() {
+                Copier.check(Start.this, b.id);
+                runOnUiThread(new Runnable() { @Override public void run() { if (seen && !busy && Copier.kind == 0) offer(b); } });
+            } }.start();
+            return;
+        }
         new android.app.AlertDialog.Builder(this).setTitle("Back up the game")
             .setMessage("All of your game's files, the parts of its app that Lightkeeper needs, and your save go to your own Google Drive. If it is too big for one file, it is split into parts. To get them back on this phone or a " +
                 "new one, install Lightkeeper and press \"Restore a backup\".\n\nIt is your own copy of the game: do not share it.\n\nFirst the files are checked. That takes a minute or two.")
@@ -342,11 +350,13 @@ public final class Start extends Activity {
         }
         if (l.isEmpty()) { tell("Google Drive keeps a copy of each part on the phone until it is uploaded, and there is no room for one now: " + gb(b.length(1)) + " are needed. If Drive is still uploading, wait until it is done."); return; }
         String n = l.size() == 1 ? "1 part" : l.size() + " parts";
-        new android.app.AlertDialog.Builder(this).setTitle("Your backup: " + gb(b.all) + ", " + (b.parts() == 1 ? "1 part" : b.parts() + " parts"))
-            .setMessage((over ? "All parts have been written already. You can do it again.\n\n" : done.isEmpty() ? "" : done.size() + " of them are written already.\n\n") +
+        android.app.AlertDialog.Builder ask = new android.app.AlertDialog.Builder(this);
+        if (!over && !done.isEmpty()) ask.setNeutralButton("Start over", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { Copier.forget(Start.this); offer(b); } });
+        ask.setTitle("Your backup: " + gb(b.all) + ", " + (b.parts() == 1 ? "1 part" : b.parts() + " parts"))
+            .setMessage((over ? "All parts have been written already. You can do it again.\n\n" : done.isEmpty() ? "" : done.size() + (done.size() == 1 ? " of them is" : " of them are") + " written already, so only the rest is left. Have you deleted them from Google Drive? Then press Start over.\n\n") +
                 (now_ < left ? "The phone has room for " + n + " now. Do the others when Google Drive has uploaded these.\n\n" : "") +
                 "Next, Android asks where to save " + (l.size() == 1 ? "it" : "each part, " + l.size() + " times") + ": open the menu at the top left, choose Drive and a folder, and press Save.\n\n" +
-                "Then it runs by itself, in the background. Your Drive needs " + gb(left) + " of free space; a free account has 15 GB in all, together with Gmail and Google Photos.")
+                "Then it runs by itself, in the background. Your Drive needs " + gb(left) + " of free space; a free account has 15 GB in all, together with Gmail and Google Photos. What you have deleted there still counts until you empty its bin.")
             .setNegativeButton("Cancel", null).setPositiveButton("Choose where", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
                 now = b;
                 wanted.clear();
