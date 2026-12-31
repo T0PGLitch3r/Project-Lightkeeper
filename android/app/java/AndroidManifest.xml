@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lightkeeper.android" android:versionCode="30" android:versionName="v2.2.1" android:installLocation="internalOnly">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lightkeeper.android" android:versionCode="31" android:versionName="v2.3 test 1" android:installLocation="internalOnly">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <queries><package android:name="com.netease.g108na" /></queries>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:label="Lightkeeper" android:icon="@mipmap/icon" android:allowBackup="false" android:largeHeap="true" android:isGame="true" android:extractNativeLibs="true"
         android:hardwareAccelerated="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">

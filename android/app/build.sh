@@ -10,7 +10,7 @@ mkdir -p $W/classes $W/assets $W/srv/runtime $W/apk
 javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/classes $(find java/src -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning)" || true
 dalvik-exchange --dex --min-sdk-version=26 --output=$W/apk/classes.dex $W/classes
 cp $WORK/srv/python.zip $W/assets/
-cp server/{phone,pages}.py server/{settings,graphics}.json $W/srv/; cp server/settings.json $W/assets/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/
+cp server/{phone,pages,take}.py server/{settings,graphics,taker,wanted}.json $W/srv/; gunzip -c $ROOT/tools/cpython311.json.gz > $W/srv/cpython311.json; cp server/settings.json $W/assets/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/
 # the mods are signed with the key of the app, and the server gets its public half
 K=${LK_KEYSTORE:-$WORK/own.keystore}; export LK_KEYSTORE_PASS=${LK_KEYSTORE_PASS:-lightkeeper}
 [ -e $K ] || keytool -genkeypair -keystore $K -storepass "$LK_KEYSTORE_PASS" -keypass "$LK_KEYSTORE_PASS" -alias app -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Lightkeeper own build" 2>/dev/null

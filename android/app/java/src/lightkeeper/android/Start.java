@@ -17,13 +17,14 @@ public final class Start extends Activity {
     private static final int CARD = 0xFF141E30, TEXT = 0xFFE8EEF7, SOFT = 0xFF9FB0C8, GOLD = 0xFFE9C46A;
     private TextView title, text;
     private ProgressBar bar;
-    private static final int MOD = 3;
-    private Button main, log;
+    private static final int MOD = 3, FOLDER = 4, APP = 5;
+    private Button main, other, log;
     private Files files;
     private View[] pages;
     private Pages mods, graphics;
     private TabsView tabs;
-    private boolean busy, bound, ready;
+    private boolean busy, bound, ready, taking;
+    private Files.Missing missing;  // what the player has to add
     private String again;
     private final ServiceConnection server = new ServiceConnection() {
         @Override public void onServiceConnected(ComponentName n, IBinder b) { }
@@ -51,6 +52,9 @@ public final class Start extends Activity {
         l.addView(bar, with(dp(16), wide()));
         main = button(l, GOLD, BACK);
         main.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { next(); } });
+        other = button(l, CARD, TEXT);
+        other.setText("Choose the game's APK");
+        other.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { choose(APP); } });
         log = button(l, CARD, TEXT);
         log.setText("Send the log");
         log.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { share(); } });
@@ -121,6 +125,7 @@ public final class Start extends Activity {
         bar.setVisibility(progress == -2 ? View.GONE : View.VISIBLE);
         bar.setIndeterminate(progress == -1);
         if (progress >= 0) bar.setProgress(progress);
+        other.setVisibility(View.GONE);
         log.setVisibility(busy ? View.GONE : View.VISIBLE);
     }
 
@@ -131,8 +136,15 @@ public final class Start extends Activity {
         super.onResume();
         open(tabs.page());  // back from the game: something may have been changed there
         if (busy) return;
+        if (taking) {  // back from the first start (Setup.java)
+            taking = false;
+            unbind();
+            String said = files.taken();
+            again = said.equals("done") ? "Everything is set up. You can play now." : said.startsWith("failed") ? "Setting up did not work: " + said.substring(6).trim() + ".\nYou can try it again. If it goes on like that, please send the log."
+                : "Setting up was not finished. Please try it again, and keep the app open.";
+        }
         if (files.learn()) again = "The game took this phone for an emulator and stopped. Lightkeeper has made a note of it: press Play once more.";
-        if (!allowed()) { show("Lightkeeper", "The game's files are in the folder Lightkeeper on this phone. To read them, the app needs \"All files access\".", "Allow access", -2); return; }
+        if (!allowed()) { show("Lightkeeper", "Lightkeeper runs your own copy of the game. To read its files on this phone, the app needs \"All files access\".", "Allow access", -2); return; }
         prepare();
     }
     private void next() {
@@ -141,7 +153,7 @@ public final class Start extends Activity {
             catch (ActivityNotFoundException e) { startActivity(new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION")); }
             return;
         }
-        if (ready) play(); else prepare();
+        if (ready) play(); else if (missing != null) choose(missing.app ? APP : FOLDER); else prepare();
     }
 
     private void prepare() {
@@ -152,16 +164,71 @@ public final class Start extends Activity {
         show("Checking the files", "One moment", null, -1);
         new Thread() { @Override public void run() {
             String problem = null;
-            final long[] last = { 0 };
+            missing = null;
+            for (int i = 0; i < 40 && !bound && answers(); i++) SystemClock.sleep(250);  // the server of the first start is about to end
             try {
-                files.prepare(new Files.Progress() { @Override public void at(final String what, final long done, final long all) {
-                    if (System.currentTimeMillis() - last[0] < 100) return;
-                    last[0] = System.currentTimeMillis();
-                    runOnUiThread(new Runnable() { @Override public void run() { show("Getting ready", what + ". This happens once.", null, all > 0 ? (int) (done * 1000 / all) : -1); } });
-                } });
-            } catch (Files.Problem e) { problem = e.getMessage(); }
+                files.prepare(progress());
+            } catch (Files.Missing e) { missing = e; problem = e.getMessage(); }
+            catch (Files.Problem e) { problem = e.getMessage(); }
             catch (Exception e) { problem = "Something went wrong while the files were being prepared:\n" + e; }
-            done(problem, "Ready to play", "The first start takes longer: the server makes its keys, and the game its shaders.");
+            if (problem == null && files.untaken()) done(null, "One more step", "The game now starts once by itself, to make the offline server's files from it. That takes a few minutes and closes by itself. Keep the app open, and the phone charged.");
+            else done(problem, "Ready to play", "The first start takes longer: the server makes its keys, and the game its shaders.");
+        } }.start();
+    }
+    private Files.Progress progress() {
+        final long[] last = { 0 };
+        return new Files.Progress() { @Override public void at(final String what, final long done, final long all) {
+            if (System.currentTimeMillis() - last[0] < 100) return;
+            last[0] = System.currentTimeMillis();
+            runOnUiThread(new Runnable() { @Override public void run() { if (busy) show("Getting ready", what + ". This happens once.", null, all > 0 ? (int) (done * 1000 / all) : -1); } });
+        } };
+    }
+
+    // ---- the game's own files, from this phone ----
+    private void choose(int what) {
+        if (busy) return;
+        try {
+            if (what == APP) startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), APP);
+            else startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER);
+        } catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with. Put them into the folder Lightkeeper on the phone yourself."); }
+    }
+    /** The place of a folder that was chosen, or null if it is not on this phone or its card. */
+    private static File place(Uri tree) {
+        if (!"com.android.externalstorage.documents".equals(tree.getAuthority())) return null;
+        String id = android.provider.DocumentsContract.getTreeDocumentId(tree);
+        int i = id.indexOf(':');
+        if (i < 0) return null;
+        File root = id.startsWith("primary:") ? Environment.getExternalStorageDirectory() : id.startsWith("home:") ? new File(Environment.getExternalStorageDirectory(), "Documents") : new File("/storage/" + id.substring(0, i));
+        return new File(root, id.substring(i + 1));
+    }
+    private void folder(Uri tree) {
+        final File from = place(tree), game = from == null ? null : Files.find(from);
+        if (from == null) { tell("Please choose a folder that is on this phone."); return; }
+        if (game == null) { tell("There are no files of the game in " + from.getName() + ". Choose the folder " + Files.GAME + ", with everything that is in it (files/LocalData/Patch)."); return; }
+        if (game.equals(files.game) || game.getPath().startsWith(files.base.getPath() + "/")) { prepare(); return; }
+        android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(this).setTitle("Add the game's files?").setMessage("Move: at once, and no more space is needed. The folder is then in Lightkeeper and no longer where it was.\n\nCopy: takes a while, and about 20 GB more space.")
+            .setNeutralButton("Cancel", null).setNegativeButton("Copy", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { add(game, false, null); } });
+        if (game.getPath().startsWith(Environment.getExternalStorageDirectory().getPath())) b.setPositiveButton("Move", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { add(game, true, null); } });
+        b.show();
+    }
+    private void add(final File game, final boolean move, final Uri app) {
+        if (busy) return;
+        busy = true;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        show("Getting ready", "One moment", null, -1);
+        new Thread() { @Override public void run() {
+            String problem = null;
+            try {
+                if (app == null) files.add(game, move, progress());
+                else {
+                    long size = 0;
+                    try (android.content.res.AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(app, "r")) { if (f != null) size = Math.max(0, f.getLength()); } catch (IOException e) { /* then without a percentage */ }
+                    try (InputStream in = getContentResolver().openInputStream(app)) { if (in == null) throw new IOException("no file"); files.add(in, size, progress()); }
+                }
+            } catch (Files.Problem e) { problem = e.getMessage(); }
+            catch (IOException | RuntimeException e) { problem = "That did not work: " + e.getMessage(); }
+            final String p = problem;
+            runOnUiThread(new Runnable() { @Override public void run() { busy = false; prepare(); if (p != null && !isFinishing()) tell(p); } });
         } }.start();
     }
     private void done(final String problem, final String t, final String s) {
@@ -169,7 +236,10 @@ public final class Start extends Activity {
             busy = false;
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             ready = problem == null;
-            show(ready ? t : "Not ready yet", !ready ? problem : again != null ? again : s, ready ? "Play" : "Check again", -2);
+            boolean first = ready && files.untaken();
+            show(ready ? t : missing != null ? "Add your game" : "Not ready yet", !ready ? problem : again != null ? again : s, first ? "Set up" : ready ? "Play" : missing == null ? "Check again" : missing.app ? "Choose the game's APK" : "Choose the game's folder", -2);
+            again = null;
+            if (missing != null && !missing.app) other.setVisibility(View.VISIBLE);
         } });
     }
 
@@ -180,6 +250,8 @@ public final class Start extends Activity {
         if (busy) return;
         busy = true;
         show("Starting the server", "It runs on this phone only. Nothing goes to the internet.", null, -1);
+        final boolean first = files.untaken();
+        try { files.take(first); } catch (IOException e) { done("The phone's storage cannot be written: " + e, "", ""); return; }
         final File out = new File(files.srv, "runtime/server.out.txt");
         if (!bound) { out.delete(); bound = bindService(new Intent(this, Server.class), server, BIND_AUTO_CREATE | BIND_IMPORTANT); }
         new Thread() { @Override public void run() {
@@ -195,7 +267,7 @@ public final class Start extends Activity {
             } catch (IOException e) { problem = "The server's certificate is not there: " + e; }
             final String p = problem;
             runOnUiThread(new Runnable() { @Override public void run() {
-                if (p == null) { startActivity(new Intent(Start.this, Game.class)); busy = false; }
+                if (p == null) { taking = first; startActivity(new Intent(Start.this, Game.class)); busy = false; }
                 else { unbind(); done(p, "", ""); }
             } });
         } }.start();
@@ -208,6 +280,8 @@ public final class Start extends Activity {
         catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with."); }
     }
     @Override protected void onActivityResult(int what, int result, Intent data) {
+        if (what == FOLDER && result == RESULT_OK && data != null && data.getData() != null) folder(data.getData());
+        if (what == APP && result == RESULT_OK && data != null && data.getData() != null) add(null, false, data.getData());
         if (what == MOD && result == RESULT_OK && data != null && data.getData() != null) change(data.getData(), null);
     }
     /** Adds the one at this place; null: takes away the one with this id. */

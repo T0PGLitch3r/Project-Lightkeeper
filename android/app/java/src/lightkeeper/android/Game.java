@@ -29,6 +29,7 @@ public final class Game extends NativeActivity {
     private Dialog field;
     private long back;
     private Overlay overlay;
+    private Setup setup;  // only at the first start without a PC, instead of the mod menu
     private boolean searching;  // in the mod menu: the keyboard has the focus, and the game does not have to know
 
     @Override protected void onCreate(Bundle saved) {
@@ -54,6 +55,7 @@ public final class Game extends NativeActivity {
         registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         full();
         fast(d);
+        if (f.taking()) { setup = new Setup(this, f); setup.run(); return; }
         overlay = new Overlay(this, new Overlay.Asker() { @Override public void ask(String now) {
             searching = true;
             edit(now, 38, new Typed() { @Override public void text(String t, boolean done) { overlay.searched(t); if (done) searching = false; } });
@@ -61,8 +63,8 @@ public final class Game extends NativeActivity {
         @Override public void note(String what) { Files.note(new File(getFilesDir(), "state/overlay.txt"), what); } });
     }
     private boolean resumed;
-    @Override protected void onResume() { super.onResume(); resumed = true; if (hasWindowFocus()) overlay.run(true); }
-    @Override protected void onPause() { resumed = false; overlay.run(false); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); resumed = true; if (hasWindowFocus() && overlay != null) overlay.run(true); }
+    @Override protected void onPause() { resumed = false; if (overlay != null) overlay.run(false); super.onPause(); }
     private void fast(Display d) {  // the highest rate that the screen has at its present size
         Display.Mode now = d.getMode(), best = now;
         for (Display.Mode x : d.getSupportedModes())
@@ -79,7 +81,7 @@ public final class Game extends NativeActivity {
         if (on || !searching) super.onWindowFocusChanged(on);
         if (!on) return;
         full();
-        if (resumed) overlay.run(true);
+        if (resumed && overlay != null) overlay.run(true);
     }
     @Override public void onBackPressed() {
         if (System.currentTimeMillis() - back < 2500) { finish(); return; }
@@ -87,7 +89,8 @@ public final class Game extends NativeActivity {
         Toast.makeText(this, "Go back once more to leave the game", Toast.LENGTH_SHORT).show();
     }
     @Override protected void onDestroy() {
-        overlay.run(false);
+        if (overlay != null) overlay.run(false);
+        if (setup != null) setup.close();
         try { unregisterReceiver(battery); unbindService(server); } catch (RuntimeException e) { /* was not there */ }
         super.onDestroy();  // ends this process
     }

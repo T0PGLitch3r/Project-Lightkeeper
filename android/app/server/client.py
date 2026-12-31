@@ -1,4 +1,4 @@
-"""Makes graphics.json from graphics.py, as tools/clientmods.py does for the mod menu: py -3.11 android/app/server/client.py"""
+"""Makes graphics.json from graphics.py and taker.json from taker.py, as tools/clientmods.py does for the mod menu: py -3.11 android/app/server/client.py"""
 import json
 import os
 import sys
@@ -13,4 +13,8 @@ if __name__ == "__main__":
     with open(os.path.join(HERE, "graphics.py"), encoding="utf-8") as f:
         made = {"mod": clientmods.compiled(f.read(), "lightkeeper_graphics.py"), "call": clientmods.compiled('LKG("@")', "lightkeeper_graphics")}
     with open(os.path.join(HERE, "graphics.json"), "w", encoding="utf-8") as f:
+        json.dump(made, f, separators=(",", ":"))
+    with open(os.path.join(HERE, "taker.py"), encoding="utf-8") as f:
+        made = clientmods.compiled(f.read(), "lightkeeper_taker.py")
+    with open(os.path.join(HERE, "taker.json"), "w", encoding="utf-8") as f:
         json.dump(made, f, separators=(",", ":"))

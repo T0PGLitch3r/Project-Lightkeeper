@@ -29,7 +29,9 @@ app/build.sh Lightkeeper.apk                 # builds app/native too
 
 ## What to know
 
-- **Files:** the player's folder is `/sdcard/Lightkeeper` (made by `setup/phone_folder.py`). `data.zip` is unpacked there once, the libraries go to the app's own folder, and so does the save.
+- **Files:** the player's folder is `/sdcard/Lightkeeper` (or made on a PC by `setup/phone_folder.py`; its `data.zip` is unpacked there once), the libraries go to the app's own folder, and so does the save.
+- **Without a PC:** `Files.java` takes the game's folder and APK as they are. At the first start `app/server/take.py` makes what `tools/prepare.py` makes on Windows: it reads the
+  scripts of the running game through its own process (`app/native/memory.c`), and `taker.py`, inside the client, writes down the tables and level scripts. `Setup.java` shows how far it is.
 - **Textures:** files from a PC emulator have BC textures. Formats that the chip lacks are converted when they are loaded, BC7 to ASTC 4x4 for example.
 - **Memory:** the whole map only loads as far as it fits, the nearest parts first (`../docs/mod_menu.md`).
 - **Known:** `getTotalMemory` answers in megabytes, but the client reads kilobytes. So it takes every phone for a weak one and saves memory. The quality level on the page Settings is the way around it.

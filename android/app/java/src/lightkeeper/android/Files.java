@@ -10,18 +10,225 @@ import java.util.zip.*;
 /** Gets the player's own files ready: what they have copied into the folder Lightkeeper on the phone, and what comes with the app. */
 final class Files {
     interface Progress { void at(String what, long done, long all); }
-    static final class Problem extends Exception { Problem(String s) { super(s); } }
+    static class Problem extends Exception { Problem(String s) { super(s); } }
+    /** Something that the player has to add first: the game's folder, or its app. */
+    static final class Missing extends Problem { final boolean app; Missing(boolean app, String s) { super(s); this.app = app; } }
+    static final String GAME = "com.netease.g108na";
     static final String[] LIBS = { "libGame.so", "libNgSocialNet.so" };
 
     final Context context;
-    final File home, base, game, state, srv;  // the app's own folder; the folder on the phone; the game's files folder; ours for the game; ours for the server
+    final File home, state, srv;  // the app's own folder; ours for the game; ours for the server
+    File base, game;  // the folder on the phone; the game's files folder
     Files(Context c) {
         context = c;
         home = c.getFilesDir();
-        base = new File(Environment.getExternalStorageDirectory(), "Lightkeeper");
-        game = new File(base, "files");
         state = new File(home, "state");
         srv = new File(home, "srv");
+        place();
+    }
+    /** The folder Lightkeeper next to Download. If there is nothing in it: the app's own folder in Android/obb. */
+    private void place() {
+        base = new File(Environment.getExternalStorageDirectory(), "Lightkeeper");
+        File obb = context.getObbDir();
+        if (obb != null && !new File(base, "data.zip").exists() && find(base) == null && (new File(obb, "data.zip").exists() || find(obb) != null)) base = obb;
+        game = new File(base, "files");
+    }
+
+    // ---- the game's own folder, as the game has made it on this phone ----
+    private static final String PATCH = "LocalData/Patch";
+    static File[] packs(File files) {
+        File[] l = new File(files, PATCH).listFiles(new FileFilter() { @Override public boolean accept(File f) { return f.getName().endsWith(".mpk"); } });
+        if (l != null) Arrays.sort(l);
+        return l == null ? new File[0] : l;
+    }
+    /** The folder files of the game, somewhere below this one (com.netease.g108na/files, Android/data/..., or itself), or null. */
+    static File find(File below) {
+        ArrayDeque<File> todo = new ArrayDeque<>();
+        todo.add(below);
+        int start = below.getPath().split("/").length;
+        for (int seen = 0; !todo.isEmpty() && seen < 4000; seen++) {
+            File d = todo.poll();
+            if (packs(d).length > 0) return d;
+            File[] in = d.getPath().split("/").length - start < 6 ? d.listFiles() : null;
+            if (in != null) for (File f : in) if (f.isDirectory() && !f.getName().startsWith(".")) todo.add(f);
+        }
+        return null;
+    }
+    /** Where such a pack ends, as the game's index next to it says: a copy that was interrupted is shorter. -1: that cannot be read. */
+    static long end(File pack) {
+        try (RandomAccessFile f = new RandomAccessFile(new File(pack.getPath() + "info"), "r")) {
+            if (f.length() > 64 << 20) return -1;
+            byte[] b = new byte[(int) f.length()];
+            f.readFully(b);
+            java.nio.ByteBuffer n = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            long most = 0;
+            for (int at = 0; at < b.length; ) {  // length of the name, name, 8 bytes, size, 36 bytes with the checksum, place
+                at += 4 + n.getInt(at);
+                most = Math.max(most, n.getLong(at + 8) + n.getLong(at + 52));
+                at += 60;
+            }
+            return most;
+        } catch (IOException | RuntimeException e) { return -1; }
+    }
+    /** Whose files these are: a newer version of the game has packs of another size. */
+    private String version() {
+        StringBuilder s = new StringBuilder("1");  // counts up when take.py makes something else
+        for (File f : packs(game)) s.append(' ').append(f.getName()).append(' ').append(f.length());
+        return s.toString();
+    }
+    private boolean fromPc() { return new File(base, "data.zip").exists(); }
+    /** The server's files have to be made on this phone first (app/server/take.py). */
+    boolean untaken() {
+        return !fromPc() && !(read(new File(srv, "runtime/taken.txt"), 4000).trim().equals(version()) && new File(srv, "runtime/tables/SpaceData.json").exists());
+    }
+    /** The next start of the game makes them, or plays as always. */
+    void take(boolean on) throws IOException {
+        File here = new File(state, "take"), there = new File(srv, "runtime/take");
+        new File(srv, "runtime/taking.txt").delete();
+        if (!on) { here.delete(); there.delete(); return; }
+        for (File f : new File[] { there, here }) { f.getParentFile().mkdirs(); try (FileWriter w = new FileWriter(f)) { w.write(version()); } }
+    }
+    boolean taking() { return new File(state, "take").exists(); }
+    String taken() { return read(new File(srv, "runtime/taking.txt"), 1000).trim(); }
+
+    /** The game's app: every .apk in the folder, and the app itself if it is installed. It can be in several parts. */
+    private List<File> apps() {
+        List<File> l = new ArrayList<>();
+        File[] in = base.listFiles();
+        if (in != null) { Arrays.sort(in); for (File f : in) if (f.getName().endsWith(".apk") && f.isFile()) l.add(f); }
+        try {
+            android.content.pm.ApplicationInfo i = context.getPackageManager().getApplicationInfo(GAME, 0);
+            l.add(new File(i.sourceDir));
+            if (i.splitSourceDirs != null) for (String s : i.splitSourceDirs) l.add(new File(s));
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) { /* not installed */ }
+        return l;
+    }
+    /** What the game needs of its app: {name in it, file}. */
+    private List<String[]> parts() {
+        List<String[]> l = new ArrayList<>();
+        for (String s : LIBS) l.add(new String[] { "lib/" + arch() + "/" + s, new File(home, "lib/" + s).getPath() });
+        for (String s : new String[] { "Engine.mpk", "Engine.mpkinfo", "Resources.mpk", "Resources.mpkinfo" }) l.add(new String[] { "assets/" + s, new File(state, "assets/" + s).getPath() });
+        return l;
+    }
+    private void unpack(Progress p) throws IOException, Problem {
+        List<File> apps = apps();
+        StringBuilder which = new StringBuilder();
+        for (File f : apps) which.append(f.getName()).append(' ').append(f.length()).append(' ');
+        File mark = new File(home, "game.txt");
+        boolean there = true;
+        for (String[] q : parts()) there &= new File(q[1]).exists();
+        if (there && (apps.isEmpty() || which.toString().trim().equals(read(mark, 4000).trim()))) return;  // it is unpacked, and may be gone since then
+        List<ZipFile> open = new ArrayList<>();
+        try {
+            for (File f : apps) try { open.add(new ZipFile(f)); } catch (IOException e) { if (f.getParentFile().equals(base)) throw new Problem(f.getName() + " is not complete. Add the game's APK again."); }
+            Map<String[], ZipFile> from = new LinkedHashMap<>();
+            long all = 0;
+            for (String[] q : parts()) {
+                for (ZipFile z : open) if (z.getEntry(q[0]) != null) { from.put(q, z); all += z.getEntry(q[0]).getSize(); break; }
+                if (from.containsKey(q)) continue;
+                boolean other = false;
+                for (ZipFile z : open) other |= z.getEntry("lib/x86_64/libGame.so") != null || z.getEntry("lib/arm64-v8a/libGame.so") != null;
+                if (q[0].startsWith("lib/") && other) throw new Missing(true, "This APK of the game is for another kind of phone. It needs the one with the part " + arch() + ".");
+                if (q[0].startsWith("lib/")) throw new Missing(true, "Now the game's app: choose its APK file. If the game is installed on this phone, that is not needed.");
+                throw new Missing(true, "A part of the game's app is missing (" + q[0] + "). If your APK came in several files, add the others too.");
+            }
+            room(all);
+            mark.delete();
+            long[] done = { 0 };
+            for (Map.Entry<String[], ZipFile> e : from.entrySet()) {
+                ZipEntry x = e.getValue().getEntry(e.getKey()[0]);
+                try (InputStream in = e.getValue().getInputStream(x)) { copy(in, new File(e.getKey()[1]), x.getSize(), "Unpacking the game's app", done, all, p); }
+            }
+            try (FileWriter w = new FileWriter(mark)) { w.write(which.toString().trim()); }
+        } finally { for (ZipFile z : open) z.close(); }
+    }
+    private void room(long need) throws Problem {
+        long free = new StatFs(home.getPath()).getAvailableBytes(), all = need + (300L << 20);
+        if (free < all) throw new Problem("The phone needs " + mb(all - free) + " more free space.");
+    }
+    /** The game writes its index anew when it misses something, and is then out of date for itself. So it gets the first one back, as with data.zip. */
+    private void index(Progress p) throws IOException, Problem {
+        File kept = new File(home, "index"), mark = new File(home, "index.txt"), patch = new File(game, PATCH);
+        String now = version();
+        boolean fresh = !now.equals(read(mark, 4000).trim());
+        File[] l = (fresh ? patch : kept).listFiles();
+        List<File> todo = new ArrayList<>();
+        long all = 0;
+        if (l != null) for (File f : l) {
+            String n = f.getName();
+            if (f.isFile() && (n.endsWith(".mpkinfo") || n.contains("patchlist") || n.contains("patchmd5")) && (fresh || new File(patch, n).length() != f.length())) { todo.add(f); all += f.length(); }
+        }
+        if (fresh) { mark.delete(); delete(kept); room(all); }
+        long[] done = { 0 };
+        for (File f : todo) try (InputStream in = new FileInputStream(f)) { copy(in, new File(fresh ? kept : patch, f.getName()), f.length(), "Keeping the game's index", done, all, p); }
+        if (fresh) try (FileWriter w = new FileWriter(mark)) { w.write(now); }
+    }
+    /** Without a PC: the game's folder and its app are all there is. */
+    private void raw(Progress p) throws IOException, Problem {
+        File from = find(base);
+        if (from == null) throw new Missing(false, "Choose the folder " + GAME + " of your own copy of the game. The game must have downloaded everything first.");
+        if (!from.equals(game)) {
+            if (game.exists() && !game.renameTo(new File(base, "files before " + System.currentTimeMillis() / 1000)) || !from.renameTo(game)) throw new Problem(from + " could not be moved to " + game);
+        }
+        if (version().equals(read(new File(home, "index.txt"), 4000).trim())) index(p);  // before the look at it: the game may have cut it
+        List<String> short_ = new ArrayList<>();
+        for (File f : packs(game)) {
+            long end = end(f);
+            if (end < 0) short_.add(f.getName() + "info");
+            else if (f.length() < end) short_.add(f.getName() + " (" + mb(f.length()) + " of " + mb(end) + ")");
+        }
+        if (!short_.isEmpty()) throw new Missing(false, "The game's folder is not complete. Add it again. Still to come:\n" + android.text.TextUtils.join("\n", short_));
+        String[] lists = new File(game, PATCH).list(new FilenameFilter() { @Override public boolean accept(File d, String n) { return n.startsWith("patchmd5_"); } });
+        if (lists == null || lists.length == 0) throw new Missing(false, "The game's folder has no list of its files (patchmd5). Start the game once, let it download everything, and add its folder again.");
+        unpack(p);
+        index(p);
+        own(p);
+        try (FileWriter w = new FileWriter(new File(srv, "runtime/game.txt"))) { w.write(game.getPath()); }
+    }
+
+    /** The game's folder from another place on the phone. Moving takes no space and no time; copying goes on where it was interrupted. */
+    void add(File from, boolean move, Progress p) throws IOException, Problem {
+        base.mkdirs();
+        if (move) {
+            if (game.exists() && !game.renameTo(new File(base, "files before " + System.currentTimeMillis() / 1000))) throw new Problem(game + " cannot be replaced.");
+            if (!from.renameTo(game)) throw new Problem("The folder could not be moved. Choose Copy instead.");
+        } else {
+            List<File> l = new ArrayList<>();
+            tree(from, l);
+            long all = 0;
+            for (Iterator<File> it = l.iterator(); it.hasNext(); ) { File f = it.next(), to = new File(game, f.getPath().substring(from.getPath().length() + 1)); if (to.exists() && to.length() == f.length()) it.remove(); else all += f.length(); }
+            room(all);
+            long[] done = { 0 };
+            for (File f : l) try (InputStream in = new FileInputStream(f)) { copy(in, new File(game, f.getPath().substring(from.getPath().length() + 1)), f.length(), "Copying the game's files", done, all, p); }
+        }
+        new File(home, "index.txt").delete();
+    }
+    private static void tree(File d, List<File> to) {
+        File[] in = d.listFiles();
+        if (in != null) for (File f : in) if (f.isDirectory()) { if (!f.getName().equals("Log")) tree(f, to); } else to.add(f);
+    }
+    /** An APK that was chosen, or a file with several of them in it (.xapk, .apks, .apkm). */
+    void add(InputStream in, long size, Progress p) throws IOException, Problem {
+        base.mkdirs();
+        File got = new File(base, "chosen");
+        long[] done = { 0 };
+        copy(in, got, -1, "Copying the game's app", done, size, p);
+        try (ZipFile z = new ZipFile(got)) {
+            List<ZipEntry> inner = new ArrayList<>();
+            for (Enumeration<? extends ZipEntry> it = z.entries(); it.hasMoreElements(); ) { ZipEntry e = it.nextElement(); if (!e.isDirectory() && e.getName().endsWith(".apk")) inner.add(e); }
+            if (z.getEntry("AndroidManifest.xml") == null) {
+                if (inner.isEmpty()) throw new Problem("That is not an APK file.");
+                for (ZipEntry e : inner) try (InputStream i = z.getInputStream(e)) { copy(i, new File(base, new File(e.getName()).getName()), e.getSize(), "Unpacking the game's app", done, 0, p); }
+                return;
+            }
+            boolean main = z.getEntry("assets/Engine.mpk") != null, libs = false;
+            for (String a : new String[] { "arm64-v8a", "x86_64", "armeabi-v7a" }) libs |= z.getEntry("lib/" + a + "/libGame.so") != null;
+            if (!main && !libs) throw new Problem("That APK is not Destiny: Rising, or a part of it that is not needed.");
+            File to = new File(base, main ? "base.apk" : "part.apk");
+            to.delete();
+            if (!got.renameTo(to)) throw new IOException(to + " cannot be written");
+        } catch (ZipException e) { throw new Problem("That file is not a complete APK."); }
+        finally { got.delete(); }
     }
 
     static void note(File f, String s) {
@@ -62,9 +269,9 @@ final class Files {
 
     /** Everything up to the point where the game can start. */
     void prepare(Progress p) throws IOException, Problem {
+        place();
+        if (!fromPc()) { raw(p); return; }
         File zip = new File(base, "data.zip"), apk = new File(base, "base.apk");
-        if (!base.isDirectory()) throw new Problem("There is no folder \"Lightkeeper\" on the phone yet. Copy it from the PC to the phone's internal storage, next to folders like Download.");
-        if (!zip.exists()) throw new Problem("data.zip is missing in the folder Lightkeeper on the phone.");
         if (!apk.exists()) throw new Problem("base.apk is missing in the folder Lightkeeper on the phone.");
         ZipFile z;
         try { z = new ZipFile(zip); } catch (IOException e) { throw new Problem("data.zip is not complete. Copy it to the phone again."); }
@@ -103,9 +310,7 @@ final class Files {
                 todo.add(e);
                 all += e.getSize();
             }
-            List<String[]> parts = new ArrayList<>();  // what the game's own app holds: {name in base.apk, file}
-            for (String l : LIBS) parts.add(new String[] { "lib/" + arch() + "/" + l, new File(home, "lib/" + l).getPath() });
-            for (String a : new String[] { "Engine.mpk", "Engine.mpkinfo", "Resources.mpk", "Resources.mpkinfo" }) parts.add(new String[] { "assets/" + a, new File(state, "assets/" + a).getPath() });
+            List<String[]> parts = parts();
             try (ZipFile a = new ZipFile(apk)) {
                 List<String[]> need = new ArrayList<>();
                 for (String[] q : parts) {
@@ -131,6 +336,8 @@ final class Files {
             for (Map.Entry<String, Long> e : list.entrySet())  // folders that the game wants to find
                 if (e.getKey().endsWith("/")) new File(base, e.getKey()).mkdirs();
             own(p);
+            new File(srv, "runtime/game.txt").delete();
+            new File(srv, "runtime/taken.txt").delete();  // the server has the files of the PC now
             try (FileWriter w = new FileWriter(new File(home, "ready.txt"))) { w.write(mark); }
         } finally { z.close(); }
     }
@@ -180,6 +387,7 @@ final class Files {
             for (String n : new String[] { "game.log", "game.before.log", "overlay.txt" }) add(z, n, read(new File(state, n), 6 << 20).getBytes("UTF-8"));
             for (String n : new String[] { "mod_menu.json", "graphics.json" }) add(z, n, read(new File(srv, "runtime/" + n), 1 << 16).getBytes("UTF-8"));
             for (String n : new String[] { "lightkeeper_mods.log", "lightkeeper_graphics.log", "lightkeeper_graphics.json" }) add(z, n, read(new File(Environment.getExternalStorageDirectory(), n), 1 << 18).getBytes("UTF-8"));
+            add(z, "taking.txt", taken().getBytes("UTF-8"));
             add(z, "server.txt", read(new File(srv, "runtime/server.out.txt"), 2 << 20).getBytes("UTF-8"));
             File[] l = new File(game, "LocalData/Log").listFiles();
             if (l != null) {

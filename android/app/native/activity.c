@@ -258,6 +258,7 @@ PUBLIC void lightkeeper_setup(const options_t *o, int port, int level) {
     mkdir(p, 0700);
     setenv("TMPDIR", p, 1);
     vulkan_failed();
+    memory_share();
     LOGI("Lightkeeper for Android: %s %s, Android %s (%d), %d MB, %d x %d at %.0f Hz, server on port %d", g_opt.brand, g_opt.model, g_opt.release, g_opt.sdk,
          g_opt.memory_mb, g_opt.width, g_opt.height, g_opt.hz, port);
 }
