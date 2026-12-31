@@ -7,7 +7,8 @@ set -e; OUT=$(realpath -m "$1"); . "$(dirname "$0")/../env.sh"; J=${ANDROID_JAR:
 W=$(mktemp -d); cd $AND/app
 $AND/app/native/build.sh $WORK/so 2>&1 | grep -E "error" && exit 1
 mkdir -p $W/classes $W/assets $W/srv/runtime $W/apk
-javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/classes $(find java/src -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning)" || true
+mkdir -p $W/stubs; javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/stubs $(find java/stubs -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning|Picked)" || true  # classes of newer versions of Android, not for the app itself
+javac -nowarn -source 8 -target 8 -bootclasspath $J:$W/stubs -d $W/classes $(find java/src -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning)" || true
 dalvik-exchange --dex --min-sdk-version=26 --output=$W/apk/classes.dex $W/classes
 cp $WORK/srv/python.zip $W/assets/
 cp server/{phone,pages,take}.py server/{settings,graphics,taker,wanted}.json $W/srv/; gunzip -c $ROOT/tools/cpython311.json.gz > $W/srv/cpython311.json; cp server/settings.json $W/assets/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/

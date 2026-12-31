@@ -31,6 +31,15 @@ Lightkeeper keeps the game's files in `Android/obb/lightkeeper.android`, where n
 update the app by installing the new one over it. You can also put the folder and the APK into a folder `Lightkeeper` next to `Download` yourself: the app moves them from there.
 Your own emotes stay in `Lightkeeper/emotes`.
 
+## A backup, for a new phone or if the game is gone
+
+**Back up to Google Drive** on the first page hands your game's files, the parts of its app that are needed and your save to the Google Drive app, which uploads them to your own account.
+Lightkeeper itself does not sign in anywhere. The backup is in parts of 1 GB; if the phone has little space, send a few at a time. A free Google account may be too small for a whole
+game. Look in Drive if all parts are there before you delete anything, and do not share them: it is your own copy of the game.
+
+To get it back, on this phone or a new one: install Lightkeeper, press **Restore a backup**, open Google Drive in the file chooser and mark all the parts. They can come in any order and in several
+goes; the app says which ones are missing. Destiny: Rising does not have to be installed. Then press **Set up**, as the first time.
+
 ## With the files of the Windows version
 
 If you have the [Windows version](setup_windows.md) ready, its files work as before: double-click **`Make phone folder.bat`** there and copy the folder `phone\Lightkeeper` to the phone's

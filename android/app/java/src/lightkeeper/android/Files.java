@@ -318,6 +318,8 @@ final class Files {
     /** Without a PC: the game's folder and its app are all there is. */
     private void raw(Progress p) throws IOException, Problem {
         bring(p);
+        List<Integer> parts = Backup.missing(new File(base, "restoring"));
+        if (!parts.isEmpty()) throw new Missing(false, "The backup is not complete on this phone yet. Still to come: part " + android.text.TextUtils.join(", ", parts) + ". Press \"Restore a backup\" and choose them.");
         if (unfinished().exists()) throw new Missing(false, "Not all of the game's files are here yet. Do it once more: it goes on where it stopped.");
         File from = find(base);
         if (from == null) throw new Missing(false, "Lightkeeper needs the files of your own copy of Destiny: Rising. The game must have downloaded everything first.");
@@ -340,13 +342,86 @@ final class Files {
         try (FileWriter w = new FileWriter(new File(srv, "runtime/game.txt"))) { w.write(game.getPath()); }
     }
 
+    // ---- the backup (Backup.java) ----
+    private File list() { return Backups.place(context); }
+    private String key() {
+        StringBuilder s = new StringBuilder(version());
+        for (File f : apps()) s.append(' ').append(f.getPath()).append(' ').append(f.length());
+        return s.toString();
+    }
+    /** The one that was made last, if the game is still the same and it is not older than three days; null: a new one has to be made. */
+    Backup backup() {
+        Backup b = Backup.load(list());
+        return b != null && b.key.equals(key()) && System.currentTimeMillis() - list().lastModified() < 3 * 86400000L ? b : null;
+    }
+    private static boolean left(String name) { return name.startsWith("LocalData/Log/") || name.startsWith("Global.VkPipeline") || name.contains("/Global.VkPipeline") || name.endsWith(".part") || name.contains("\n") || name.contains("\t"); }
+    /** Makes the list of all that is in it. What the game may change is copied, and the rest read where it is. */
+    Backup backup(Progress p) throws IOException, Problem {
+        File dir = list().getParentFile(), index = new File(home, "index");
+        delete(dir);
+        dir.mkdirs();
+        Backup b = new Backup();
+        b.id = new java.text.SimpleDateFormat("yyyy-MM-dd HHmm", Locale.US).format(new Date());
+        List<File> l = new ArrayList<>();
+        all(game, l);
+        Collections.sort(l);
+        List<String> names = new ArrayList<>();
+        List<File> from = new ArrayList<>();
+        long small = 0;
+        for (File f : l) {
+            String n = f.getPath().substring(game.getPath().length() + 1);
+            if (left(n)) continue;
+            File first = new File(index, f.getName());
+            if (n.equals(PATCH + "/" + f.getName()) && first.exists()) f = first;  // as it was before the game has cut it
+            names.add("files/" + n);
+            from.add(f);
+            if (f.length() < BIG) small += f.length();
+        }
+        File save = new File(srv, "runtime/gate_db.json");
+        if (save.exists()) { names.add("save/gate_db.json"); from.add(save); small += save.length(); }
+        room(small);
+        long[] done = { 0 };
+        for (int i = 0; i < from.size(); i++) {
+            File f = from.get(i);
+            if (f.length() < BIG) { File c = new File(dir, "data/" + i); try (InputStream in = new FileInputStream(f)) { copy(in, c, -1, "Getting the backup ready", done, small, p); } f = c; }
+            b.add(names.get(i), f);
+        }
+        // The parts of the app that hold something we need, as in unpack()
+        Set<String> have = new HashSet<>(), used = new HashSet<>();
+        for (File f : apps()) {
+            boolean needed = false, loose = PACK.matcher(f.getName()).matches();
+            if (loose) needed = have.add(f.getName());
+            else try { for (String n : inside(f).keySet()) if (PACK.matcher(n).matches() || n.equals("lib/" + arch() + "/" + LIBS[0]) || n.equals("lib/" + arch() + "/" + LIBS[1])) needed |= have.add(n); } catch (IOException | RuntimeException e) { continue; }
+            if (!needed) continue;
+            String n = f.getName();
+            while (!used.add(n)) n = "2" + n;
+            b.add((loose || n.endsWith(".obb") ? "obb/" : "app/") + n, f);
+        }
+        for (String x : LIBS) if (!have.contains("lib/" + arch() + "/" + x)) throw new Missing(true, "The game's app is no longer there, so the backup would not be complete. Install Destiny: Rising again, or choose its APK.");
+        b.key = key();
+        b.sum(p);
+        b.save(list());
+        return b;
+    }
+    /** One part of a backup. True: that was the last one that was missing. */
+    boolean restore(InputStream in, boolean first, Progress p) throws IOException, Problem {
+        if (!Backup.restore(in, base, first, new Backup.Room() { @Override public void need(long n) throws Problem { room(n); } }, p)) return false;
+        File save = new File(base, "save/gate_db.json"), mine = new File(srv, "runtime/gate_db.json");
+        if (save.exists() && !mine.exists()) { mine.getParentFile().mkdirs(); try (InputStream i = new FileInputStream(save)) { copy(i, mine, save.length(), "Restoring the save", new long[1], 0, null); } }
+        delete(save.getParentFile());
+        new File(home, "index.txt").delete();
+        unfinished().delete();
+        new File(base, "restoring").delete();
+        return true;
+    }
+
     // ---- straight out of Android/data ----
     private static final String LIST = "am force-stop " + GAME + " >/dev/null 2>&1; cd \"$1\" || exit 1; find . -type f -exec stat -c '%s %n' {} +; echo LKend";
     // Each file as "LK size" and its bytes. Everything goes in as arguments: what is written to a command of Shizuku can stay in its buffer
     private static final String GIVE = "cd \"$1\" || exit 1; shift; for f; do if [ -r \"$f\" ]; then printf 'LK%s\\n' \"$(stat -c %s \"$f\")\"; cat \"$f\"; else printf 'LK-1\\n'; fi; done",
         DROP = "cd \"$1\" || exit 1; rm -f \"$2\"; echo LKend";
     private static final long BIG = 100L << 20;
-    private static String line(InputStream in) throws IOException {
+    static String line(InputStream in) throws IOException {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
         for (int c; (c = in.read()) != '\n'; ) { if (c < 0) return b.size() > 0 ? b.toString("UTF-8") : null; b.write(c); }
         return b.toString("UTF-8");
@@ -428,6 +503,7 @@ final class Files {
         }
         room(move ? Math.min(all, most + (200L << 20)) : Math.min(all, all - old + most));
         base.mkdirs();
+        new File(base, "restoring").delete();  // another way was chosen
         try (FileWriter w = new FileWriter(unfinished())) { w.write("1"); }
         if (!unfinished) for (String n : todo) if (n.startsWith(PATCH + "/") && list.get(n) < BIG) new File(game, n).delete();  // so that they are not taken for new ones after an interruption
         long[] done = { 0 };
@@ -477,6 +553,7 @@ final class Files {
     /** The game's folder from another place on the phone. Moving takes no space and no time; copying goes on where it was interrupted. */
     void add(File from, boolean move, Progress p) throws IOException, Problem {
         base.mkdirs();
+        new File(base, "restoring").delete();
         if (move) {
             if (packs(game).length == 0) delete(game);  // nothing of the game in it
             try (FileWriter w = new FileWriter(unfinished())) { w.write("1"); }

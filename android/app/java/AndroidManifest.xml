@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lightkeeper.android" android:versionCode="36" android:versionName="v2.3 test 6" android:installLocation="internalOnly">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lightkeeper.android" android:versionCode="37" android:versionName="v2.3 test 7" android:installLocation="internalOnly">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
-    <queries><package android:name="com.netease.g108na" /><package android:name="moe.shizuku.privileged.api" /></queries>
+    <queries><package android:name="com.netease.g108na" /><package android:name="moe.shizuku.privileged.api" /><package android:name="com.google.android.apps.docs" /></queries>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <application android:label="Lightkeeper" android:icon="@mipmap/icon" android:allowBackup="false" android:largeHeap="true" android:isGame="true" android:extractNativeLibs="true"
         android:hardwareAccelerated="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
@@ -23,6 +23,7 @@
         </activity>
         <service android:name=".Server" android:exported="false" android:process=":server" />
         <provider android:name=".Logs" android:authorities="lightkeeper.android.logs" android:exported="false" android:grantUriPermissions="true" />
+        <provider android:name=".Backups" android:authorities="lightkeeper.android.backup" android:exported="false" android:grantUriPermissions="true" />
         <provider android:name=".Helper" android:authorities="lightkeeper.android.shizuku" android:multiprocess="false" android:exported="true"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true" />

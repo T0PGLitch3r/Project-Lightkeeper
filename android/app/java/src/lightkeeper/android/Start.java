@@ -17,8 +17,9 @@ public final class Start extends Activity {
     private static final int CARD = 0xFF141E30, TEXT = 0xFFE8EEF7, SOFT = 0xFF9FB0C8, GOLD = 0xFFE9C46A;
     private TextView title, text;
     private ProgressBar bar;
-    private static final int MOD = 3, FOLDER = 4, APP = 5;
-    private Button main, real, other, log;
+    private static final int MOD = 3, FOLDER = 4, APP = 5, PARTS = 6;
+    private static final String DRIVE = "com.google.android.apps.docs";
+    private Button main, real, other, safe, log;
     private Files files;
     private View[] pages;
     private Pages mods, graphics;
@@ -61,6 +62,8 @@ public final class Start extends Activity {
         other = button(l, CARD, TEXT);
         other.setText("Choose the folder myself");
         other.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (missing != null) choose(FOLDER); else automatic(); } });
+        safe = button(l, CARD, TEXT);
+        safe.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (missing != null) restore(); else backup(); } });
         log = button(l, CARD, TEXT);
         log.setText("Send the log");
         log.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { share(); } });
@@ -133,6 +136,7 @@ public final class Start extends Activity {
         if (progress >= 0) bar.setProgress(progress);
         other.setVisibility(View.GONE);
         real.setVisibility(View.GONE);
+        safe.setVisibility(View.GONE);
         log.setVisibility(busy ? View.GONE : View.VISIBLE);
     }
 
@@ -269,8 +273,68 @@ public final class Start extends Activity {
             try (InputStream in = getContentResolver().openInputStream(app)) { if (in == null) throw new IOException("no file"); files.add(in, size, progress()); }
         } });
     }
+    // ---- the backup: Android hands its parts to the Google Drive app, which sends them to the player's own account ----
+    private void backup() {
+        if (busy) return;
+        Backup b = files.backup();
+        if (b != null) { send(b); return; }
+        new android.app.AlertDialog.Builder(this).setTitle("Back up the game")
+            .setMessage("All of your game's files, the parts of its app that Lightkeeper needs, and your save go to your own Google Drive, in parts of 1 GB. To get them back on this phone or a new one, " +
+                "install Lightkeeper and press \"Restore a backup\".\n\nIt is your own copy of the game: do not share it.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Go on", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
+                work(new Work() { @Override public void run() throws IOException, Files.Problem { files.backup(progress()); } },
+                     new Runnable() { @Override public void run() { Backup b = files.backup(); if (b != null) send(b); } });
+            } }).show();
+    }
+    private SharedPreferences sent() { return getSharedPreferences("backup", MODE_PRIVATE); }
+    private void send(final Backup b) {
+        final int all = b.parts(), next = b.id.equals(sent().getString("id", "")) ? sent().getInt("next", 1) : 1, from = next > all ? 1 : next, to = Math.min(all, from + 2);
+        String size = String.format(java.util.Locale.US, "%.1f GB", b.all / 1e9);
+        android.app.AlertDialog.Builder d = new android.app.AlertDialog.Builder(this).setTitle("Your backup: " + size + " in " + all + (all == 1 ? " part" : " parts"))
+            .setMessage((next > all ? "You have handed over all parts already. You can do it again.\n\n" : next > 1 ? "Handed over so far: part 1 to " + (next - 1) + ".\n\n" : "") +
+                "Your Google Drive needs " + size + " of free space. A free account has 15 GB in all, together with Gmail and Google Photos.\n\nIn Google Drive, choose your account and a folder of its own. It then uploads by itself: use Wi-Fi, " +
+                "and look in Drive if all parts are there before you delete anything. Until then keep Lightkeeper and Destiny: Rising installed.\n\nIf the phone runs out of space on the way, send a few parts at a time.")
+            .setNeutralButton("Cancel", null).setPositiveButton("Send all", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { send(b, 1, all); } });
+        if (all > 3) d.setNegativeButton(from == to ? "Only part " + from : "Only part " + from + " to " + to, new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface x, int w) { send(b, from, to); } });
+        d.show();
+    }
+    private void send(Backup b, int from, int to) {
+        java.util.ArrayList<Uri> l = Backups.uris(b, from, to);
+        Intent i = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("application/octet-stream").putParcelableArrayListExtra(Intent.EXTRA_STREAM, l).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        ClipData c = ClipData.newRawUri("backup", l.get(0));
+        for (Uri u : l.subList(1, l.size())) c.addItem(new ClipData.Item(u));
+        i.setClipData(c);
+        try { startActivity(new Intent(i).setPackage(DRIVE)); }
+        catch (ActivityNotFoundException e) { startActivity(Intent.createChooser(i, "Google Drive is not installed. Send the backup to")); }
+        sent().edit().putString("id", b.id).putInt("next", to + 1).apply();
+    }
+    private void restore() {
+        if (busy) return;
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PARTS); }
+        catch (ActivityNotFoundException e) { tell("This phone has no app to choose files with."); return; }
+        Toast.makeText(this, "Open Google Drive in the menu, and mark all parts of the backup", Toast.LENGTH_LONG).show();
+    }
+    private void parts(Intent data) {
+        final java.util.TreeMap<String, Uri> l = new java.util.TreeMap<>();  // in the order of their names
+        ClipData c = data.getClipData();
+        for (int i = 0; c != null && i < c.getItemCount(); i++) l.put(name(c.getItemAt(i).getUri()) + "\n" + i, c.getItemAt(i).getUri());
+        if (l.isEmpty() && data.getData() != null) l.put("", data.getData());
+        if (l.isEmpty()) return;
+        work(new Work() { @Override public void run() throws IOException, Files.Problem {
+            boolean first = true;
+            for (Uri u : l.values()) {
+                try (InputStream in = getContentResolver().openInputStream(u)) { if (in == null) throw new IOException("no file"); files.restore(in, first, progress()); }
+                first = false;
+            }
+        } }, null);
+    }
+    private String name(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u, new String[] { "_display_name" }, null, null, null)) { return c != null && c.moveToFirst() ? "" + c.getString(0) : ""; } catch (RuntimeException e) { return ""; }
+    }
+
     private interface Work { void run() throws IOException, Files.Problem; }
-    private void work(final Work what) {
+    private void work(Work what) { work(what, null); }
+    private void work(final Work what, final Runnable then) {
         if (busy) return;
         busy = true;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -281,7 +345,7 @@ public final class Start extends Activity {
             catch (Files.Problem e) { problem = e.getMessage(); }
             catch (IOException | RuntimeException e) { problem = "That did not work: " + e.getMessage(); }
             final String p = problem;
-            runOnUiThread(new Runnable() { @Override public void run() { busy = false; prepare(); if (p != null && !isFinishing()) tell(p); } });
+            runOnUiThread(new Runnable() { @Override public void run() { busy = false; prepare(); if (isFinishing()) return; if (p != null) tell(p); else if (then != null) then.run(); } });
         } }.start();
     }
     private void done(final String problem, final String t, final String s) {
@@ -300,6 +364,8 @@ public final class Start extends Activity {
             again = null;
             boolean update = ready && files.own();
             other.setText(update ? "Update the game's files" : "Choose the folder myself");
+            safe.setText(update ? "Back up to Google Drive" : "Restore a backup");
+            if (update || missing != null && !missing.app) safe.setVisibility(View.VISIBLE);
             if (update || missing != null && !missing.app) other.setVisibility(View.VISIBLE);
         } });
     }
@@ -342,6 +408,7 @@ public final class Start extends Activity {
     }
     @Override protected void onActivityResult(int what, int result, Intent data) {
         if (what == FOLDER && result == RESULT_OK && data != null && data.getData() != null) folder(data.getData());
+        if (what == PARTS && result == RESULT_OK && data != null) parts(data);
         if (what == APP && result == RESULT_OK && data != null && data.getData() != null) add(null, false, data.getData());
         if (what == MOD && result == RESULT_OK && data != null && data.getData() != null) change(data.getData(), null);
     }
