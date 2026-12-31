@@ -4,8 +4,9 @@
 the player gets one of two mutators; they all stay until the end, make the enemies harder, and their kills worth more. In the client it is `Mutator`
 (`Addons/Mutator`), its type (`ActivityRuleData.gameplayType`) is 7.
 
-The common form is there (dungeons 310101 to 310103, activities 3000101 to 3000402). The hardest one (310105) has another data entity,
-`MutatorHighDifficultyDataEntity`, and other rules: see "The hardest form" below.
+The common form uses dungeons 310101 to 310103 and two entries on 310106 (3000401 and 3000402).
+These two share `MutatorHighDifficultyDataEntity` with the hardest form but use their own five-round
+score and time settings. Only entries with a `hardcoreConfID` use the hardest form below.
 
 ## Where what comes from
 
@@ -75,12 +76,30 @@ These do something here. "Powerful" are all but the common enemies. Some of thei
 | 1106 Resistance Injection | powerful enemies take less damage near others |
 | 1107 Wild Growth | powerful enemies hurt more and more |
 | 1108 Self-healing Gene | common enemies heal after a hit |
+| 1110 Medic | one extra elite treats the nearby ally missing the largest share of its health |
 | 1115 Anti-heal Rounds | a hit keeps him from healing for a while; a kill heals him |
 | 1117 Quantum Entanglement | all take 2.5 times less damage, but the others within 8 metres take it, too |
-| 1118 Sound the Alarm | dying enemies heal the others within 10 metres a second later (in the live game that is a shield on top) |
+| 1118 Sound the Alarm | a second after a death, surviving neighbours within 10 metres gain a shield worth 25% of maximum health. Refresh it on another death, without stacking or regeneration. Top up existing elemental shields to their cap and leave Shinka weak spots alone. The amount and timing are local choices. |
 | 1119 Chameleon | a hit makes powerful enemies immune to its element, until 5 seconds later another element hits them |
 | 1120 Lysis | powerful enemies split into three common ones: a Legionary, Dreg or Thrall (table) |
 | 1121 Broken Armor | all take 40 % more damage (table), but a single hit takes at most a quarter of the health, which is ours: the table has 18,000 for weapons and 50,000 for skills |
+
+## Flights between areas
+
+After the mutator choice, the team goes to the launch pad for the next area. The client flies each player
+along the level's trajectory. Allow five seconds beyond the scripted flight for position updates, then
+move anyone still more than 15 metres away to the checkpoint. Round time excludes travel.
+
+The first arrival and retries use the checkpoint directly. So do transitions without a matching pad
+or with an endpoint more than 12 metres from the checkpoint, including some hard mode routes.
+
+## Ammunition boxes
+
+Each of the six routes between the lake, corridor and factory has a box (`弹药箱`) with the same
+route number as the arrival point. On 310101 through 310106 the server uses the position, model
+and three-metre range of that box. Interact once per player per attempt for a magazine of heavy
+ammo, capped at the normal reserve. A retry makes a new box. The pickup button and amount are our
+choices. With a missing route or box the old heavy ammo drop at arrival remains available.
 
 ## The hardest form
 
@@ -112,31 +131,135 @@ and the client says whose level is too low. (`GameplayComponent.ServerStartGamep
   counts in full.
 - The run ends with the first round that is lost. From two rounds on there is the chest, one and not one for each step, with the
   reward of the Heroic form and the player's wish: what was in the real ones is not in our files.
-- The task is there in every round. Task 24 has no text in our files; it counts kills with signature abilities, the kind that goes with it in the table.
+- Task 24 checks whether the player who got the kill was standing still, as the client requests.
 - For a mutator without a number of its own, that of the normal form counts.
 
 These of its mutators do something, with the numbers of the table: 3007, 3106, 3206, 3210, 3211, 3213, 3215, 3217, 3219, 3220, 3223, 3224, 3225, 3226,
-3239, 3247, 3249, 3259, 3272, 3274, 3276 (more enemies, but not smaller), 3278, 3280, 3283, 3285, 3287, 3291, 3297 (only that they take less damage),
-3299 (weakened is who burns, is weak or slow because of him) and 3305. The others can be chosen, and do nothing yet: mines (3103, 3212), missiles
-(3202, 3301), two that become one (3203), medics (3208), less health after a hit (3214), barriers (3218, 3289, 3251), fields that slow or pull (3221,
-3222), 3245, 3264, crystals (3266), thieves (3268), the fruit (3270), the duel that charges abilities (3293), and the quake (3295).
+3239, 3247, 3249, 3259, 3272, 3274, 3276 (more enemies, but not smaller), 3278, 3280, 3283, 3285, 3287, 3291, 3297,
+3299 (weakened is who burns, is weak or slow because of him) and 3305.
 
-**Not there yet:** the great tasks of the rounds 3, 5, 7 and 9 (`challengesSet`): nine bombs to defuse, a storm to survive, a prison to escape from, a
-barrier to guard, fleeing enemies, and others. The level script `Mutator_HardCore_Total` has their places, but not their rules; those rounds are played
-like the others. `challengeMutatorsSet`, and what "significantly higher Power" is. Dungeon 310106 (activity 3002101) is not offered.
+Toppling Torrent (3297) adds an eight-metre blast to server-directed enemy displacement such as a pull
+or knockback. It hits players and enemies for 5% of each target's maximum health before mitigation,
+including the displaced enemy. Each source has an eight-second cooldown. Ordinary movement and client
+animation reports do not trigger it. There is no separate explosion effect.
+
+Apple-Shot (3270) marks overlords and stronger enemies after eight seconds. They take half damage until
+a precision weapon hit deals triple damage and removes the marker for eight seconds. We use the enemy's
+weak point and a guide marker in place of a separate fruit and explosion.
+
+Duelist (3293) lets each overlord choose its first attacker until that player falls or leaves. Other
+players deal 15% less damage to that overlord. Its opponent charges the two active abilities 30% faster.
+We credit extra energy about twice a second. This does not stack or affect the Super.
+
+Gravity fields (3222) mark a random grounded player's position every 15 seconds, the interval from
+MutatorGravityGenerator. After 1.5 seconds, grounded players within six metres are pulled to that point
+once if the ground is known between them. The warning, distances and use of a single teleport are local.
+
+Web mines (3103 and 3212) have a 25% chance to drop from a defeated common enemy. They use the thief's
+mine marker, timing and trigger radius. They slow players for three seconds. Slowing fields (3221) apply
+within eight metres of a living overlord or stronger enemy. Both send a single 35% movement penalty for
+walking, running and crouching. Distances, chance, timing and strength are local. Fields have no visible boundary.
+
+Earthquake (3295) pushes nearby combatants away when an overlord or stronger combatant takes damage, once
+every eight seconds per source. Shockwave (3264) uses a local 20% chance on any rank and the same cooldown.
+Both move enemies within eight metres up to three metres across known ground. Distances are local. Vehicles,
+scripted runners and players stay put.
+
+Fusion (3203) pairs regular wave enemies by rank in spawn order. The second spawn instead adds 5% damage
+and extra maximum and current health to the first living partner, preserving damage taken. As for Growth,
+we use the boss amount (80%) for overlords and stronger enemies and 50% for elites. Special spawns stay separate.
+
+Missiles (3202) retaliate against hits from over ten metres on powerful enemies. When those enemies die they
+fire two missiles, three for an elite. The death-only variant (3301) fires twice for base enemies and elites,
+following the description even though the table gives zero for Normal. We mark the attacker's position and
+allow 1.5 seconds to move two metres away, then 0.4 seconds between impacts. Each hit starts at 5% (3202)
+or 10% (3301) of maximum health. The markers and timing stand in for missile flight.
+
+Contamination (3266) gives defeated enemies a chance to leave crystals straight ahead. The count comes from the
+enemy rank. We use a 25% chance and space them three metres apart. For five seconds a player within two metres
+takes a hit worth 10% of maximum health before mitigation, at most once per second even in overlapping patches.
+Timing, distance, probability and damage are local choices.
+
+Medics (1110 and 3208) heal once per second. On ordinary runs they restore 25% of a common enemy's
+maximum health, 15% for an elite and 10% for overlords and stronger enemies. In Hard Prey those amounts
+are 30%, 20% and 15%. We use a marked elite of the round's faction near the first wave. It heals one
+other enemy within 12 metres and stops when killed. The choice of medic, target and range is local.
+
+Barrier modifiers 3218 and 3289 add a group from the area's barrier spawn markers. Its first enemy carries a barrier
+of eight or ten metres respectively. Move inside to shoot the carrier. The server blocks gunfire in both directions,
+including shots that would cross the sphere between two outside points. It uses the positions at hit time.
+The local version uses one group per round and a marker and objective in place of a rendered dome.
+It does not change Power or stop abilities, Sparrow hits or shots against scenery.
+
+Phantom Thieves (3268) sends a fleeing treasure enemy along a patrol path in 3001201 and 3002101.
+One appears 3–12 seconds into each affected round. Catch it for twice the ordinary elite score. An escape gives no points.
+It leaves up to four mines, spaced at least three metres apart. Each arms after one second, lasts eight more and
+detonates within two metres. The modifier supplies the cap, half-second placement interval and damage ratio.
+The patrol, appearance timing, score multiplier, bomb marker, distances and use of maximum health for damage are local choices.
+
+With 3245, overlords and stronger enemies take 10% less damage. A player within eight metres of one takes
+20% less enemy damage. Here the protection does not stack and ends when the last nearby overlord dies.
+
+The frontal shield (3251) covers elites and stronger enemies for five hits, refreshing every eight seconds from spawn.
+The local rule counts hits from the forward half of the target, shared across the team. Side and rear attacks bypass it.
+There is no shield visual yet.
+
+Hard Anti-heal Rounds (3214) prevents health recovery for three seconds after enemy damage to the player's
+shield or health. Another hit restarts that player's timer. The modifier has no healing pickup on kills.
+Damage absorbed entirely by an overshield or barricade does not start the timer here.
+
+The scheduled challenges (`challengesSet`) can replace the kill task. Rounds 3 and 7 ask for nine Wish-wrought Bombs in
+3001101 and 3001901 (13 and 15), and in 3001401 and 3001701 (30 and 32). Use **Take** within three metres of each marker. Everyone shares the nine bombs.
+The last one adds the table bonus once, before the challenge clock or round ends. The placements on the area's
+walking paths, the model, prompt and distance are local choices. Missing paths fall back to the common task.
+
+3001101 and 3001901 have Survive the Storm (14 and 16) in rounds 5 and 9. Each of three warnings targets
+the players' current positions. Get at least four metres from each target within three seconds to
+avoid damage. At least one player must stay up. The timing, distance, damage and pulse count are local rules.
+
+3001301, 3001601 and 3001801 have Annihilator Swarms in rounds 5 and 9 (27 and 28).
+Each arena's spawn marker specifies the opponents for the round's faction. Only the challenge group counts,
+even when the ordinary wave includes the same kind of enemy. Use the two Morgran Destroyer prefabs. Two groups of three are a local choice.
+
+3001501 has deathless rounds 5 and 9 (36 and 38). Reach the score target before the bonus can be awarded.
+Deaths before this round do not count. A death by any teammate during the challenge loses the bonus.
+
+Defend the barrier (20, 22, 35, 37) and stop the escape (21, 23) use a patrol lane and the
+Defector for the current faction. Stop twelve runners, spaced two seconds apart, before they
+reach the marker. Four arrivals break the barrier. The escape challenge allows ten through,
+as in its task text. The route selection, count, timing and barrier strength are local choices.
+The barrier is represented by its marker and remaining strength.
+
+Wish Detritus (25) gives the team three marked crystals to shoot. For the prison (31 and 33), break
+three locks and have one player reach the exit. Players can move while breaking the locks. For the
+Wishing Ritual (26), defeat both Wishseekers. They only pay the challenge bonus together. The ordinary
+miniboss score would finish a solo round on the first kill. These mechanics are local interpretations
+of the task descriptions. All forty scheduled rounds across the ten activities have a task.
+
+For a fixed Hard Prey challenge use the listed number with `/1`, for example `DRGATE_ACTIVITY=3001101/1`.
+This local variant assigns the five `challengeMutatorsSet` entries in rounds 2 through 6 instead of opening a vote.
+The ordinary number keeps the two choices. The fixed sequence applies to the direct start only, with the same level check,
+tasks, score and rewards. The original activation rule is unknown.
+
+**Not there yet:** what "significantly higher Power" is. Activity 3002101 uses the hardest rules on 310106 when its tables are available.
+
+## Checking the full score progression
+
+Run `python -I tools/test_prey_clears.py` with prepared tables and levels. Each available variant
+starts through the activity request, votes for the first offered mutator and uses lethal hits against
+the waves. The test checks combat in every round, the number of completed hard rounds and one victory
+notification. It skips travel time, the real combat clock, optional challenge play and loot.
+Use the individual mutator and hard mode tests for those mechanics.
 
 ## Not there yet
 
 - The window looks for a film for each mutator. That of 1014 (`311`) is not in our files: the client reports an error, and goes on without it.
 - What the shield of 1011, the link of 1010 and the protection of 1023 look like.
-- 1110 Medic heals 25 % each second (15 % an elite, 10 % a greater one; table), but who the medics are is only a label, `sp3`, that nothing
-  explains. The same goes for 1111 (`sp4`), 1125 (`sp5`) and 1026 (`sp1`).
+- Which enemies the labels for 1110 (`sp3`), 1111 (`sp4`), 1125 (`sp5`) and 1026 (`sp1`) refer to.
 - 1003, 1008 and 1013 bring no points, and have no picture and no film: so they were most likely not offered.
 - Other numbers of the table that are not used, because it is not clear what they are a share of, or how they go with the text: 1006 (damage 50,
   range 4, but the text says 8 metres), 1105 (0.1, 0.13 and 0.2 by rank), 1107 (three steps, 10 seconds apart), 1108 (0.2 for 3 seconds, again after 20).
 - The other mutators, among them all that need shields, things on the ground or special enemies, and what the mutators above look like on an enemy
   (the client has buffs for them).
 - Walls: the enemies walk from place to place as the level script has them (`lanes`), and the client lets them through what is in between.
-- Flying from one area to the next (`ParabolaLauncherPad` "喷气机 1-2"): the player is brought there.
-- The exact ammunition box locations and interaction are unknown. For now each attempt, including retries, gets one heavy ammo pickup at the arrival point before the countdown. It uses the usual reserve cap and drop lifetime. Round cleanup removes any leftover pickup.
-- The hardest form.
+- The live ammunition box reward and interaction, and the special rounds described above.

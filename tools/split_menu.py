@@ -30,7 +30,7 @@ def key():
 def split(files):
     """files: {name in the folder server: bytes}. Returns the ones that stay, and {mod: those of it}."""
     mods = {mod: {part: files[part] for part in parts} for mod, parts in PARTS.items()}
-    rest = {one: content for one, content in files.items() if not one.startswith(("bare/", "client/")) and not any(one in parts for parts in PARTS.values())}
+    rest = {one: content for one, content in files.items() if not one.startswith("bare/") and not (one.startswith("client/") and one.endswith(".py")) and not any(one in parts for parts in PARTS.values())}
     rest.update({one[len("bare/"):]: content for one, content in files.items() if one.startswith("bare/")})
     fits = {f"{mod}_{end}": number for mod, its in addmenu.MODS.items() for end, number in zip(("from", "to"), its["fits"], strict=True)}
     rest["menu.json"] = json.dumps({"key": key(), **fits}).encode()

@@ -28,6 +28,7 @@ static void usage(void) {
             "         [--upscale MODE] [--upscale-next MODE (repeatable)] [--sharpen] [--render-option NAME=VALUE (repeatable)] [--frame-generation] [--no-vsync] [--dump-frame SEC] [lib.so ...]\n"
             "         [--embedded-server PROJECT_ROOT --server PORT] (optional bundled Python host)\n"
             "         [--menu-in-picture] (the mod menu in the picture of the game, as with --embedded-server)\n"
+            "         [--voice [--voice-mic | --voice-file WAV | --voice-tone HZ]]\n"
             "  default libraries: libNgSocialNet.so libGame.so (dependencies first)\n");
 }
 
@@ -47,7 +48,7 @@ int main(int argc, char **argv) {
     int run_seconds = 30, width = 0, height = 0;  // 0: not given
     bool fullscreen = false;
     const char *embedded_root = NULL;
-    const char *break_sym = NULL, *probe_at = NULL;
+    const char *break_sym = NULL, *probe_at = NULL, *voice_file = NULL;
     const char *trace_at[32]; int ntrace = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--lib-dir") && i + 1 < argc) snprintf(g_opt.lib_dir, sizeof g_opt.lib_dir, "%s", argv[++i]);
@@ -111,6 +112,10 @@ int main(int argc, char **argv) {
             if (i + 1 >= argc || !input_walk_add(argv[++i])) { fprintf(stderr, "--walk: expected FROM,TO in seconds\n"); return 2; }
         }
         else if (!strcmp(argv[i], "--tap") && i + 1 < argc) { void input_script_add(const char *); input_script_add(argv[++i]); }
+        else if (!strcmp(argv[i], "--drag")) {
+            bool input_drag_add(const char *);
+            if (i + 1 >= argc || !input_drag_add(argv[++i])) { fprintf(stderr, "--drag: expected SECONDS,X1,Y1,X2,Y2 (64 at most)\n"); return 2; }
+        }
         else if (!strcmp(argv[i], "--run-seconds") && i + 1 < argc) run_seconds = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--break-sym") && i + 1 < argc) break_sym = argv[++i];
         else if (!strcmp(argv[i], "--probe-list") && i + 1 < argc) probe_at = argv[++i];
@@ -139,6 +144,11 @@ int main(int argc, char **argv) {
             extern bool g_touch_keys;
             g_touch_keys = true;
         }
+        else if (!strcmp(argv[i], "--voice")) { extern bool g_voice; g_voice = true; }
+        else if (!strcmp(argv[i], "--voice-tone") && i + 1 < argc) { extern int g_voice_tone; g_voice_tone = atoi(argv[++i]); }
+        else if (!strcmp(argv[i], "--voice-mic")) { extern bool g_voice_mic; g_voice_mic = true; }
+        else if (!strcmp(argv[i], "--voice-file") && i + 1 < argc) { extern const char *g_voice_file; g_voice_file = argv[++i]; }
+        else if (!strcmp(argv[i], "--voice-probe") && i + 1 < argc) voice_file = argv[++i];
         else if (!strcmp(argv[i], "--log-level") && i + 1 < argc) g_log_level = atoi(argv[++i]);
         else if (argv[i][0] != '-' && nlibs < 16) libs[nlibs++] = argv[i];
         else { usage(); return 2; }
@@ -177,6 +187,12 @@ int main(int argc, char **argv) {
     if (run_app) prefetch_start();
     if (g_opt.apk_path[0] && !apk_open(g_opt.apk_path)) return 1;
 
+    if (voice_file) {
+        int voice_probe(const char *path);
+        int code = voice_probe(voice_file);
+        stub_report();
+        return code;
+    }
     elf_lib *loaded[16];
     for (int i = 0; i < nlibs; i++) {
         char path[1200];

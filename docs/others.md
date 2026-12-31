@@ -1,7 +1,7 @@
 # Other players in the same place
 
-`server/others.py`, tested by `tools/test_others.py`. Whoever is in the same place (a place of the open world, such as Haven; a mission is the
-player's own) is an entity of the class `Avatar` for the others. Seen in the game on 2026-12-26 with two clients (Season 7) on one PC:
+`server/others.py`, tested by `tools/test_others.py`. Whoever is in the same place (a place of the open world such as Haven, or a shared mission;
+`there()` also includes mission bots and Shifting Gates rivals) is an entity of the class `Avatar` for the others. Seen in the game on 2026-12-26 with two clients (Season 7) on one PC:
 each shows the other in Haven with body, clothes, weapon and name, and neither reports an error. Before that with somebody who does not exist
 (`DRGATE_GHOST=1`), who also walks.
 
@@ -10,6 +10,7 @@ first window asks which one, the second gets the one that is left. A character i
 
 - Once a second we compare who is there with who is shown. Coming, going, travelling and a lost connection (15 seconds of silence) are one case.
 - Where he is goes on ten times a second, as for an enemy: `update_pos_info` of one is `update_aoi_info` for the others.
+  If more than eight see him, his steps wait for the next tick and go together with those of all the others, in one message ([load.md](load.md)).
 - Only the properties in `PUBLIC` go to others, never what a player owns.
 - Without a weapon, the client shows his name and his dot on the map, but no body: it waits for `EventDoSetWeaponOnReady`. Of others, it takes the
   weapon from `Equip_weaponUid` {slot: uid} and `Equip_showWeaponItems` {slot: {weaponID, dyeColor}} (`EquipComponent.GetEquipDataByUID`).
@@ -19,17 +20,19 @@ first window asks which one, the second gets the one that is left. A character i
 ## Copies of a place
 
 `server/copies.py`, tested by `tools/test_copies.py`. The live game had several copies of each place of the open world. The client calls them lines
-(`IsInitiativeSwitchLine`), and `SpaceData.maxAvtCnt` says how many players fit into one: 60 in Haven, 16 in the open areas.
+(`IsInitiativeSwitchLine`), and `SpaceData.maxAvtCnt` says how many players fit into one: 60 in Haven, 16 in the open areas (and 16 if the table has no entry, `copies.FEW`).
 
 - A copy is a number from 1, and only there while somebody is in it. Whoever plays alone is always in number 1.
 - Players see each other only in the same copy. Its chat is a channel of its own: `S100101` for the first Haven, as before, `S100101_2` for the
   second. The world chat, whispers and friends do not care about copies.
-- `copies.join(session, friend)` takes a player to where another one is, into the same copy, if there is room. Fireteams will need it (#183).
-- **What is ours**: a new player comes to where the most others are and there is still room. Whoever travels inside of a place stays in his copy, if
-  others are there. The client does not show the number of the copy, and there is no way yet to choose one.
-- `DRGATE_PLACE_SIZE` is for tests: with 1, everybody has his own Haven.
+- `copies.join(session, friend)` takes a player to where another one is, into the same copy, if there is room. Fireteams use it ([fireteams.md](fireteams.md)).
+- **What is ours**: a new player comes to the copy with the most of his fireteam mates that still has room, and otherwise to where the most others are.
+  Whoever travels inside of a place stays in his copy, if others are there or no other copy has room. Players who are still loading and silent ones (until the
+  server closes their session after two minutes) still hold a seat in their copy; offline players and a player's own old connection do not count. The client does
+  not show the number of the copy, and there is no way yet to choose one.
+- `DRGATE_PLACE_SIZE` sets how many fit into a copy for tests: with 1, everybody has his own Haven.
 
-What is not shared yet: enemies, public events and all that belongs to a mission are still each player's own.
+Enemies and public events in the same copy are shared below; missions together are in [crew.md](crew.md).
 
 ## The Sparrow of another player
 
@@ -74,5 +77,39 @@ In Haven, Bravo saw Fena wave Goodbye, perform Fisticuffs and nod Yes. The cloak
 In Jiangshi, with the roles reversed, Fena saw Bravo punch, cast both abilities and activate a Super with a blue burst.
 These checks cover what the observer sees. They do not establish damage or shared enemy state.
 
-Not there yet: enemies that are the same for all, and fireteams. Who comes later sees a player standing, whatever
-he is doing.
+Who comes later sees a player standing, whatever he is doing.
+
+## The same enemies
+
+`server/camps.py`, tested by `tools/test_camps.py`. Until now each player of the open world had enemies of his own: two who stood side by side did not
+see what the other one was shooting at. Now the enemies that belong to a place are the same ones for everybody in the same copy of it.
+
+- **One group, one owner.** Each group (`enemies.level_groups`) belongs to the session of the player who came near it first. It thinks for the group,
+  exactly as for somebody who is alone. Who comes near later makes none of his own, but joins: he gets each enemy as it is then (health, shield,
+  place, turrets, effects), with the same entity ids but with his own `space_id`, which every session has for itself.
+- **What is said about it goes to all who have it**, whichever session says it, as in a mission together (docs/crew.md). A client that has not got an
+  enemy yet hears nothing about it: a body, for example, is not shown to somebody who comes later.
+- **The owner goes** (walks away, travels, loses the connection): the nearest guest is the owner now. The enemies stay where they are, with their
+  health. A blow is broken off, a grenade in the air still lands.
+- **They come back** at one time for all (`RETURN`). The copy remembers it, not a player, so nobody finds a camp full that was just cleared. Who
+  comes into an empty place finds everything there, as always.
+- **Whom they attack**: whoever they see, the nearest first, as in a mission together.
+- Shots have numbers of the whole server, and every player has his own list of those that can hit him: one who falls must not erase them for the rest.
+- Quest enemies, chests, characters and what lies on the ground stay each player's own. Who plays offline, or in another copy, has no part in it.
+
+Ours, not known from the live game: whoever has hurt an enemy gets loot of his own and it counts for him; and an enemy has the level of the player who
+came first, but everybody takes the share of its health, and is hit as hard, as he would be alone. Otherwise a new player next to a strong one could
+do nothing.
+
+## Fights together: Front Lines and public events
+
+`frontlines.Fights` and `frontlines.Front`, tested by `tools/test_frontlines.py` and `tools/test_publicevents.py` (`Together`). What is going on in an
+area is one `Front` for all in the same copy: which fight, its waves and enemies, how far it is, its time, and who has taken the flag. Whoever is
+alone has one for himself, so nothing changes for him.
+
+- Each player has for himself: whether he takes part, the entities that show it (`WorldDataEntity`, `NewPublicEvent`), chests, choices and rewards.
+- The enemies are groups as above (`Camps.share`), only that the fight says who has them: whoever is near enough, also if he only watches.
+- One of those who take part does the thinking (`leads`). If he goes, the next one does.
+- A Front Line is given up when the last one has gone. A public event is lost then, as before.
+- Everybody who takes part when it is won gets chests of his own. When an event is lost, so does who was in it before.
+- Ours: the number of enemies does not grow with the players.

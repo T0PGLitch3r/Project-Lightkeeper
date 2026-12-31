@@ -34,7 +34,7 @@ split_menu.write(os.path.join(root, "server"), rest)
 mod, dances = mods["menu"], mods["emotes"]
 check("each has its own", sorted({*mod} & {*dances}), ["mod.json"])
 check("the emotes are gone from the server", [b"class Emotes" in rest[n] and b"bvh" in rest[n] for n in ("emotes.py", "emotes_pack.py")], [False, False])
-check("the menu is gone from the server", (b"BARE = True" in rest["mods.py"], [n for n in rest if n.startswith(("client/", "bare/"))]), (True, []))
+check("the menu is gone from the server", (b"BARE = True" in rest["mods.py"], [n for n in rest if n.startswith(("client/", "bare/"))]), (True, ["client/passes.json"]))
 place = os.path.join(root, "Lightkeeper-mod-menu.zip")
 
 

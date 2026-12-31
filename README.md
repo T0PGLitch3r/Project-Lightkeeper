@@ -82,9 +82,9 @@ What works in M5. Many missions and activities are worked out from their level s
 | Strikes and raids | strikes, operations, raids and the Legendary Campaign ([notes](docs/strikes.md)), [Showdown on the Leviathan](docs/leviathan.md), the [shields](docs/shields.md) of the enemies |
 | Activities | [Morgran's Prey](docs/prey.md), [Legacy](docs/legacy.md), [Realm of the Nine](docs/nine.md), [Operation Cordon](docs/cordon.md), [Mutated Shield](docs/mutated.md), [Shifting Gates](docs/shifting_gates.md) and [Bulwark Ops](docs/bulwark.md) for one player, [Iron Commander](docs/commander.md), [Training Ground](docs/training.md) |
 | Side games | [Sparrow races](docs/races.md) against five bots, [card duels](docs/duels.md) against the characters |
-| Season and profile | the season and the Battle Pass ([notes](docs/season.md)), [Triumphs](docs/triumphs.md), the [reputation](docs/reputation.md) of the destinations, [rankings](docs/rankings.md); the profile, mail, friends and chat ([notes](docs/social.md)); shops and draws |
+| Season and profile | the season and the Battle Pass ([notes](docs/season.md)), [Triumphs](docs/triumphs.md), the [reputation](docs/reputation.md) of the destinations, [rankings](docs/rankings.md); the profile, mail, friends and chat ([notes](docs/social.md)); shops and draws; the [Download center and the ranks of the Black Market](docs/bonuses.md) |
 
-**Not there yet:** fireteams, matches against other players, clans, and what is special about many bosses.
+**Not there yet:** fireteams, matches against other players, much of the clans, and what is special about many bosses.
 
 Details, findings and decisions: [`docs/port.md`](docs/port.md) and [`docs/network.md`](docs/network.md).
 
@@ -135,7 +135,7 @@ Haven is empty, and there are no enemies. The launcher takes them from the game 
    again: now it also gets the places and the skills of the enemies.
 3. Close both. From now on start them as always (`$env:DRGATE_LEVELS = ""` in that terminal).
 
-Useful options: `--touch-keys` (WASD, Space, E... press the touch buttons, see `docs/window.md`), `--mouse` (the game's own mouse and keyboard controls, see `docs/mouse.md`), `--upscale MODE` (draws the world at a lower size and scales it with SGSR, FSR 1 or FSR 3.1, see `docs/upscaling.md`), `--run-seconds N`, `--capture-frame N`, `--tap SEC,X,Y`, `--log-level 3`, `--debug`.
+Useful options: `--touch-keys` (WASD, Space, E... press the touch buttons, see `docs/window.md`), `--mouse` (the game's own mouse and keyboard controls, see `docs/mouse.md`), `--upscale MODE` (draws the world at a lower size and scales it with SGSR, FSR 1 or FSR 3.1, see `docs/upscaling.md`), `--run-seconds N`, `--capture-frame N`, `--tap SEC,X,Y`, `--drag SEC,X1,Y1,X2,Y2`, `--log-level 3`, `--debug`.
 Do not press **"Repair Game"** in the launcher: it would delete the game's resources.
 
 ## Contributing

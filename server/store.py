@@ -14,6 +14,7 @@ import os
 import random
 import time
 
+import blessing
 import characters
 import combat
 import gate
@@ -100,6 +101,8 @@ class Store:
             track = state.get(page, {})
             found.update({"ShopCenter_" + number: track.get("n", 0), "ShopCenter_" + got: list(track.get("got", []))})
         found["Recharge_specials"] = dict.fromkeys(state.get("silver", []), 1)
+        if self.session.avatar.get("weeklyGift") == shops.period(shops.WEEK):  # shops.Shops.gift
+            found["ShopCenter_weekRecord"][shops.GIFT] = 1
         if state.get("fund"):
             found["TeamLevel_advFund"] = 1
         return {**found, **self.blessing(), **self.hero(), **self.market()}
@@ -265,10 +268,11 @@ class Store:
         return {"Blessing_isBlessing": True, "Blessing_blessingEndTime": until} if until > time.time() else {}
 
     def hero(self):
-        """Hero Blessing: one mythic character, twenty levels with fragments of his."""
-        hero = self.state.setdefault("hero", {"role": "", "bought": False})
-        return {"HeroBlessing_seasonID": gate.SEASON, "HeroBlessing_heroID": hero["role"], "HeroBlessing_bought": hero["bought"],
-                "HeroBlessing_level": HERO_LEVELS if hero["bought"] else 0, "HeroBlessing_freeReward": [], "HeroBlessing_paidReward": []}
+        """Hero Blessing: one mythic character, twenty levels with fragments of his. While its season runs, blessing.py has the rest of it."""
+        hero, season = self.state.setdefault("hero", {"role": "", "bought": False}), self.session.avatar.get("season", {})
+        more = {} if blessing.period() else {"HeroBlessing_seasonID": gate.SEASON, "HeroBlessing_freeReward": [], "HeroBlessing_paidReward": []}
+        return {**more, "HeroBlessing_heroID": hero["role"] or season.get("blessingHero") or "", "HeroBlessing_bought": hero["bought"],
+                "HeroBlessing_level": HERO_LEVELS if hero["bought"] else season.get("blessingScore", 0) // blessing.LEVEL}
 
     def hero_items(self):
         role, found = self.state.setdefault("hero", {"role": "", "bought": False})["role"], collections.Counter()
@@ -356,12 +360,18 @@ class Store:
 
 class Handlers:
     """The client's calls about the store, for GateSession."""
-    def cs_ShopCenter__OnBuy(self, eid, goods, times=1, first=True, *rest):
-        self.store.buy(goods, times, first)
+    def cs_ShopCenter__OnBuy(self, eid, goods=None, times=1, first=True, *rest):
+        """Action points are of hunt.py, and the free gift of the week of shops.py."""
+        if type(goods) is not int or type(times) is not int or not 0 < goods < 1 << 63 or times >= 1 << 31 or times > 0 and self.hunt.sold(goods, times):
+            return
+        if times < 1 or str(goods) in wares().get("goods", {}) and not (goods == shops.GIFT and rewards.entry("ShopProductData", goods)):
+            self.store.buy(goods, times, first)
+        else:
+            self.shops.gift(goods, times)
 
     def cs_ShopCenter__OnMultiBuy(self, eid, goods, first=True, *rest):
         for one, times in (goods.items() if isinstance(goods, dict) else ()):
-            self.store.buy(one, times, first)
+            self.cs_ShopCenter__OnBuy(eid, one, times, first)
 
     def cs_ShopCenter__ReceiveJourneyGiftReward(self, eid, numbers, *rest):
         self.store.present("JourneyGiftPackage", numbers)
@@ -369,8 +379,10 @@ class Handlers:
     def cs_ShopCenter__ReceiveNewbieGiftReward(self, eid, numbers, *rest):
         self.store.present("NewbieGiftPackage", numbers)
 
-    def cs_HeroBlessing__ChooseHero(self, eid, role, *rest):
-        self.store.choose(role)
+    def cs_HeroBlessing__ChooseHero(self, eid, role=None, *rest):
+        super().cs_HeroBlessing__ChooseHero(eid, role, *rest)  # season.py
+        if isinstance(role, str):
+            self.store.choose(role)
 
     def cs_BlackMarketer__ReqPurchaseGoods(self, eid, slot, goods, *rest):
         self.store.purchase(slot, goods)

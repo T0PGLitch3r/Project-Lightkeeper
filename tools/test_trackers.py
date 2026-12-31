@@ -5,6 +5,7 @@ import os
 import sys
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server"))
 import gate  # noqa: E402, F401
@@ -28,6 +29,41 @@ FIGHT = {"Type": "TaskKillMonster", "Param": {"idx": 3, "entSpawn": {"name": SCR
 END = {"Type": "TaskFinishNode", "Param": {}, "Output": {}}
 ONE = {"first": follow(2, "fight"), "fight": {**FIGHT, "Output": {"__out__": ["end"]}}, "end": END}
 TWO = {"first": follow(2, "fight"), "fight": FIGHT, "second": follow(4, "end"), "end": END}
+
+
+class TrailTests(unittest.TestCase):
+    def test_trail_destinations(self):
+        import math
+        if not all(steps.level(script) for script, _ in trackers.TRAILS.values()):
+            self.skipTest("Prepare quest levels first")
+        for quest, idx in trackers.TRAILS:
+            with self.subTest(quest=quest, idx=idx):
+                owner = SimpleNamespace(session=SimpleNamespace(create_in_space=lambda *args: args), made={})
+                trackers.trail(owner, quest, idx)
+                (kind, props, start), = owner.made[quest]
+                node = next(n for n in quests.script(quest)["NodeData"].values() if n["Param"].get("idx") == idx)
+                points = props["groupSingleTrackList"]
+                self.assertEqual((kind, start), ("OfflineDynamicTrack", points[0]["pos"]))
+                self.assertLess(math.dist(points[-1]["pos"], steps.spot(node["Param"])), 11)
+
+    def test_rejoining_a_later_leg(self):
+        data = [{"Property": {"pos": [n, 0, 0], "yaw": 0.0}} for n in range(15)]
+        thing = {"Type": "OfflineDynamicTrack", "Edit": {"editName": "3-4_追踪痕迹"},
+                 "Property": {"groupSingleTrackList": data, "pointNextEffectID": "light"}}
+        made = []
+        owner = SimpleNamespace(session=SimpleNamespace(create_in_space=lambda *args: made.append(args) or b"trail"), made={})
+        with patch.object(steps, "level", return_value={"path": thing}):
+            trackers.trail(owner, 20414, 304)
+            self.assertFalse(made)
+            trackers.trail(owner, 20414, 306)
+        (kind, props, position), = made
+        self.assertEqual((kind, position, props["pointNextEffectID"]), ("OfflineDynamicTrack", [5, 0, 0], "light"))
+        self.assertEqual(props["groupSingleTrackList"], [item["Property"] for item in data[5:9]])
+        self.assertEqual(owner.made, {20414: [b"trail"]})
+        self.assertEqual(len(thing["Property"]["groupSingleTrackList"]), 15)
+        with patch.object(steps, "level", return_value={}):
+            trackers.trail(owner, 20414, 307)
+        self.assertEqual(len(made), 1)
 
 
 class TrackerTests(unittest.TestCase):
@@ -108,6 +144,31 @@ class TrackerTests(unittest.TestCase):
         step.later = lambda seconds, what: self.timers.append(what)
         step.begin()
         self.assertEqual((self.made, len(self.timers)), ([], 1))  # it goes on by itself
+
+    def test_cart_arrival(self):
+        for callback in (True, False):
+            self.over.clear()
+            mine = SimpleNamespace(session=self.session, made={}, work={}, finish=lambda quest, node: self.over.append(node))
+            node = follow(7, "end", "RossiQuest03")
+            quests.script = lambda quest: {"NodeData": {"first": node}}
+            work = mine.work[20713] = steps.work(20713, node)(mine, 20713, "first", node)
+            work.later = lambda seconds, what: self.timers.append(what)
+            with patch.object(trackers, "escort", return_value=WAY):
+                work.begin()
+            self.timers.pop()()
+            self.assertEqual(self.made[-1][1]["charid"], trackers.CART)
+            self.assertEqual(self.told[-1], (b"tracker", ["Hosting_hostingData", "route"], WAY))
+            work.tick(WAY[1], 0.1)
+            work.arrived(b"another")
+            self.assertFalse(self.over)
+            if callback:
+                work.arrived(b"tracker")
+            work.tick(WAY[-1], 0.1)
+            work.arrived(b"tracker")
+            for timer in self.timers:
+                timer()
+            self.timers.clear()
+            self.assertEqual(self.over, ["first"])
 
     def test_other_signals(self):
         mine, step = self.step({"first": follow(2, "end", "PQDataCenter"), "end": END}, "first")

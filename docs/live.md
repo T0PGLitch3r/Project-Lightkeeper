@@ -37,7 +37,7 @@ needs a form for a team.
 
 ## Added by us
 
-Osiris as a character ([osiris.md](osiris.md), off by default), our name on the title screen ([title_logo.md](title_logo.md)), and what the
+Osiris as a character ([osiris.md](osiris.md), off by default), emotes from the player's own files ([emotes.md](emotes.md), a mod of its own), our name on the title screen ([title_logo.md](title_logo.md)), and what the
 loader does for a PC, such as upscaling and frame generation.
 
 ## Guesses that one would notice

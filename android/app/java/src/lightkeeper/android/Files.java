@@ -128,15 +128,17 @@ final class Files {
     }
     private boolean fromPc() { return new File(base, "data.zip").exists(); }
     /** The server's files have to be made on this phone first (app/server/take.py). */
+    /** Which files the server has: those of this version of the game, made from this list (server/wanted.json). One more when the list grows. */
+    private String made() { return version() + " list 2"; }
     boolean untaken() {
-        return !fromPc() && !(read(new File(srv, "runtime/taken.txt"), 4000).trim().equals(version()) && new File(srv, "runtime/tables/SpaceData.json").exists());
+        return !fromPc() && !(read(new File(srv, "runtime/taken.txt"), 4000).trim().equals(made()) && new File(srv, "runtime/tables/SpaceData.json").exists());
     }
     /** The next start of the game makes them, or plays as always. */
     void take(boolean on) throws IOException {
         File here = new File(state, "take"), there = new File(srv, "runtime/take");
         new File(srv, "runtime/taking.txt").delete();
         if (!on) { here.delete(); there.delete(); return; }
-        for (File f : new File[] { there, here }) { f.getParentFile().mkdirs(); try (FileWriter w = new FileWriter(f)) { w.write(version()); } }
+        for (File f : new File[] { there, here }) { f.getParentFile().mkdirs(); try (FileWriter w = new FileWriter(f)) { w.write(made()); } }
     }
     /** The game had not downloaded all of its places when the server's files were made: "how many of how many" of its level scripts, or "". */
     String partial() { return fromPc() ? "" : read(new File(srv, "runtime/partial.txt"), 100).trim(); }

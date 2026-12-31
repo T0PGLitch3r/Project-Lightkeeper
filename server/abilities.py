@@ -23,6 +23,7 @@ import mutated
 import osiris
 import osiris_fight
 import prologue
+import pvp
 import surprises
 
 KEY_ID, KEY_CASTER, KEY_PARENT, KEY_SPELL, KEY_OWNER = 1, 2, 3, 11, 50  # USkillLiteContextKey.LogicContextKeyCode
@@ -197,7 +198,9 @@ class Abilities:
         self.known = new
 
     def number(self, name):
-        """The same, at the level of the ability that it belongs to (relics.py)."""
+        """The same, at the level of the ability that it belongs to (relics.py). In a match all have the number that is meant against players."""
+        if self.session.others.pvp.equal and isinstance(name, str):
+            return combat.table("SkillLiteParamData").get(name[1:], {}).get("PVPVal", 0.0)
         skill = isinstance(name, str) and combat.table("SkillLiteParamData").get(name[1:], {}).get("skillID")
         return number(name, self.session.relics.level(skill) if skill else 1)
 
@@ -226,8 +229,8 @@ class Abilities:
             self.session.mutated.strike(enemy, self.skills[effect])
             return 0.0
         if self.skills.get(effect) in crota.BLOWS:
-            if self.session.acts.duel:
-                self.session.acts.duel.strike(enemy, hit, self.skills[effect])
+            if duel := self.session.crew.lead.acts.duel:
+                duel.strike(enemy, hit, self.skills[effect], self.session)
             return 0.0
         if self.skills.get(effect) in surprises.BLOWS:
             self.session.damage(enemy, hit, surprises.BLOW * surprises.BLOWS[self.skills[effect]], how=self.skills[effect])
@@ -262,6 +265,20 @@ class Abilities:
             cost, seconds = map(self.number, BURNS[spell])
             self.burn(enemy, cost * stronger, self.session.talents.burning(spell, seconds), self.skills.get(effect))
         return 0.0
+
+    def against(self, effect, who):
+        """A player was hit by something else than a shot. What it costs him, and the skill (pvp.py)."""
+        spell, sid, now = self.spells.get(effect), self.skills.get(effect), time.monotonic()
+        if info(sid).get("clsName") == "SkillSword":
+            return pvp.sword(self.session.ammo.get(self.session.slot, (None, None))[1]) * (self.blow if info(sid)["FireType"] == HEAVY else 1.0), None
+        cost = self.number(HURTS.get(spell))
+        if cost and spell in GROWS:
+            more, most, seconds = map(self.number, GROWS[spell])
+            row, last = self.blows.get(who, (0, 0.0))
+            row = row + 1 if now - last < seconds else 0
+            self.blows[who] = row, now
+            cost *= 1 + min(row * more, most)
+        return cost, sid
 
     def burn(self, enemy, cost, seconds, skill):
         now = time.time()
@@ -298,6 +315,14 @@ class Abilities:
         if share and slot and conf["FireType"] in self.charged:  # without a use it is full
             one = conf.get("useEnergy") or conf["maxEnergy"]
             self.recharge(skill, min(slot["maxEnergy"], self.energy(conf["FireType"]) + share * one))
+
+    def faster(self, share):
+        """All that he has used get so much of their energy back, but not the Super."""
+        slots = self.known.get("Slot_slotData", {})
+        for kind in [kind for kind in self.charged if kind != SUPER_ENERGY and kind in slots]:
+            most = slots[kind]["maxEnergy"]
+            if (energy := self.energy(kind)) < most:
+                self.charge({"FireType": kind}, min(most, energy + share * most))
 
     def recharge(self, skill, energy):
         """The same for the one that shares its uses with it."""
@@ -350,7 +375,7 @@ class Abilities:
     def mark(self):
         """Whom Jaren has marked, as far as we can tell: the client shoots at them, but does not say how many they are."""
         session, found = self.session, []
-        for group in session.enemies.groups:
+        for group in session.enemies.near():
             for enemy in group.members:
                 away = math.dist(enemy.pos, session.position)
                 turn = math.atan2(enemy.pos[0] - session.position[0], enemy.pos[2] - session.position[2]) - session.yaw
@@ -371,6 +396,7 @@ class Abilities:
         conf = info(skill)
         if not self.form and self.place(skill) == "superAbility":
             self.session.bounties.super = 0
+            self.session.handbook.diaries.happened("SuperAbility", 1, {})
             if self.session.trove.data:
                 self.session.research.happened("SkillUse", fireType=3)
         if not self.form:  # the attacks in a Super are not another one
@@ -393,7 +419,8 @@ class Abilities:
         parry, now = info(self.known["Slot_slotData"][PARRY]["skillID"]), time.monotonic()
         full = now - self.swung > number(parry["cd"])
         arm, _ = combat.weapon(self.session.ammo[self.session.slot][1])
-        self.swung, self.blow = now, arm.get("maxChargedDamageRatioPVE" if full else "maxNonChargedDamageRatioPVE", 1.0)
+        name = "maxChargedDamageRatio" if full else "maxNonChargedDamageRatio"
+        self.swung, self.blow = now, arm.get(name + "PVE" if not self.session.others.pvp.equal else name, 1.0)
         self.session.perks.swing(full)
         self.charge(parry, 0.0)
 

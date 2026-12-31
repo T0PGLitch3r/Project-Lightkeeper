@@ -27,7 +27,7 @@ STANDARD, LIMITED, ORNAMENTS, EVENT = range(4)  # GachaPoolTypeCls: always open;
 MYTHIC, LEGENDARY, COSMETIC, OTHER = range(4)  # GachaRewardData.tier
 DECK, WEEK = 10, 7 * 86400
 CHANCES = {LEGENDARY: 11.288, COSMETIC: 32.861, OTHER: 55.851}  # percent: "Weighted Probability (guarantee included)"
-CARDS, MYTHICS, FOR_CARD, FOR_MYTHIC, PACKS, _, PARTS = range(1, 8)  # UConst.GachaResultType
+CARDS, MYTHICS, FOR_CARD, FOR_MYTHIC, PACKS, REPLACEMENTS, PARTS = range(1, 8)  # UConst.GachaResultType
 FORTUNA_CRYSTAL, FORTUNA_DUST, BRIGHT_DUST, LEAF = 2500018, 2500028, 2500015, 2200001
 CHARMS = 100  # so many he has at least while everything is free (store.py)
 LEAVES = 180  # the price of a charm, if one has none (GachaUtil.GACHA_ITEM_EXCHANGE_DICT)
@@ -186,11 +186,14 @@ class Draws:
 
     def draw(self, pool, multi, leaves=0, silver=0):
         """The player draws one card or ten. leaves and silver: for the charms that he does not have."""
+        if type(leaves) is not int or leaves < 0 or type(silver) is not int or silver < 0:  # less than none would be paid out to him
+            return self.session.log(f"draws: {leaves!r} leaves, {silver!r} silver")
         session, data, times = self.session, pools().get(pool), DECK if multi else 1
         deck = data and self.deck(pool)  # there have to be cards before he pays
         if not deck or choices(pool) and not self.chosen(pool) or not self.pay(data, times, leaves, silver):
             session.log(f"cannot draw {times} x from pool {pool}")
             return
+        replacements = {}  # drawn card -> last card dealt in its place (docs/draws.md)
         drawn, parts, result, found = [], [], collections.defaultdict(dict), collections.Counter()
         wardrobe = session.avatar.setdefault("wardrobe", {})
         history, now = self.state.setdefault("history", {}).setdefault(str(pool), []), int(time.time()) + self.offset
@@ -198,6 +201,7 @@ class Draws:
             key = deck["cards"].pop(random.randrange(len(deck["cards"])))
             deck["drawn"].append(key)
             deck["next"].append(self.deal(pool, deck["next"], deck["cards"] + deck["drawn"]))
+            replacements[key] = deck["next"][-1]
             if not deck["cards"]:
                 deck.update(cards=deck["next"], drawn=[], next=[])
             drawn.append(key)
@@ -232,7 +236,7 @@ class Draws:
         if parts:
             fields[PARTS] = json.dumps(parts if multi else parts[0])
         session.entity_call("Gacha.MultiGachaResult" if multi else "Gacha.SingleGachaResult", pool,
-                            {CARDS: drawn if multi else drawn[0], **fields}, eid=session.avatar_id)
+                            {CARDS: drawn if multi else drawn[0], REPLACEMENTS: replacements, **fields}, eid=session.avatar_id)
         session.quests.event("Gachaed")
         session.store.fill()
         session.season.happened("Gachaed", len(drawn))

@@ -212,8 +212,12 @@ class Handlers:
     def cs_State__Handle(self, eid, command=0, *rest):
         """What the player does now."""
         self.others.does("State.HandleFromRPC", command, *rest)
+        self.filming(command)
+        self.perks.aim(command, *rest[:1])
         if command in (SPEEDS_UP, SLOWS_DOWN):
             self.sparrow.fast = command == SPEEDS_UP
+            if self.sparrow.fast:
+                self.race.speeds_up()
 
     def cs_SyncByClient(self, eid, how=None, *rest):
         """How it leans and steers, for the other players."""

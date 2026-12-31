@@ -35,8 +35,9 @@ SPECIAL = 0.01  # so often it is no fish
 NUDGES, PACE = (1, 3), (1.5, 2.0)  # so often the float moves before one can pull, and how many seconds each time takes
 FEED, FED, MORE = 5850001, 1200, {"30": 3.69, "40": 2.46, "50": 1.83, "60": 0.198}  # for a baiting spot: what it takes, how long, what it does
 AFTER_LAST = 10000, "Fishing_Level_Reward_loop"  # above the last level: a reward each time he has so much experience
-# How near to the water one can fish, and the seconds until he can cast again after a catch: ours
-NEAR, SHOWN = 12.0, 1.0
+# How near to a landing place one can fish, and the seconds until he can cast again after a catch: ours. The markers of the ponds on the map, where
+# the client's table puts the player, are up to 7.7 metres away, that in Haven 4.8
+NEAR, SHOWN = 8.0, 1.0
 # Where a float can land: pond -> how high the water is, places (x, z), and how far around each. The client takes the nearest place.
 # None of that is in the level scripts: for Haven it is in a recording of the live game, the others are measured
 WATER = {
@@ -48,6 +49,41 @@ WATER = {
 
 def table(name=""):
     return combat.table(f"ClanFish{name}Data")
+
+
+ACTIVITY = 10000101
+
+
+def ponds(space, log=None):
+    """The supported fishing entities in the installed scripts of a space."""
+    for script in gate.game_table("SpaceData").get(str(space), {}).get("serverSpaceEvents", []):
+        if "Fishing" not in script:
+            continue
+        try:
+            level = strikes.level(script)
+        except OSError:
+            if log:
+                log(f"fishing: the level script {script} is missing in runtime/levels (tools/gamedata.py makes it)")
+            continue
+        for key, thing in level.things.items():
+            pond = thing["Type"] == "FishPondEntity" and pond_at(level.place(thing))
+            if pond in WATER:
+                yield script, level, key, thing, pond
+
+
+def landings():
+    """Pond number -> space and map marker. Neighbouring spaces can share a fishing script."""
+    if not table():
+        return {}
+    markers = {row["fishPondId"]: row for row in combat.table("DestinationMapData").values()
+               if row.get("fishPondId") in WATER and row.get("Position")}
+    found = {}
+    for space, row in sorted(gate.game_table("SpaceData").items()):
+        for *_, pond in ponds(space):
+            marker = markers.get(pond)
+            if marker and marker["Destination"] == row.get("destID"):
+                found.setdefault(pond, (int(space), marker))
+    return found
 
 
 def pond_at(position):
@@ -76,6 +112,7 @@ class Fishing:
             self.mine = avatar["fishing"] = {
                 "rods": {}, "last": 0, "fish": {}, "level": 1, "xp": 0, "claimed": [], "extra": [0, 0], "album": 0, "abilities": [], "fed": {},
                 "rare": {}, "rod": 0, "bait": 0, **avatar.get("fishing", {})}
+            self.mine.setdefault("collectedRods", sorted({rod["id"] for rod in self.mine["rods"].values()}))
         return self.mine
 
     def props(self):
@@ -111,22 +148,12 @@ class Fishing:
         if not self.told:
             self.told = True
             self.tell_claimed(*self.saved["claimed"])
-        for script in gate.game_table("SpaceData").get(str(self.session.spaceno), {}).get("serverSpaceEvents", []):
-            if "Fishing" not in script:
-                continue
-            try:
-                level = strikes.level(script)
-            except OSError:
-                self.session.log(f"fishing: the level script {script} is missing in runtime/levels (tools/gamedata.py makes it)")
-                continue
-            for key, thing in level.things.items():
-                pond = thing["Type"] == "FishPondEntity" and pond_at(level.place(thing))
-                if pond in WATER:
-                    height, places, around = WATER[pond]
-                    self.ponds[self.session.create_in_space("FishPondEntity", {
-                        "belongEtsName": script, "instanceID": key, "entityKey": key, "createTime": time.time(), "rotation": list(level.turn(thing)),
-                        "fishPondId": pond, "fishingPosList": [{"pos": [x, height, z], "radius": around} for x, z in places]},
-                        level.place(thing))] = pond
+        for script, level, key, thing, pond in ponds(self.session.spaceno, self.session.log):
+            height, places, around = WATER[pond]
+            self.ponds[self.session.create_in_space("FishPondEntity", {
+                "belongEtsName": script, "instanceID": key, "entityKey": key, "createTime": time.time(), "rotation": list(level.turn(thing)),
+                "fishPondId": pond, "fishingPosList": [{"pos": [x, height, z], "radius": around} for x, z in places]},
+                level.place(thing))] = pond
 
     def tick(self, now):
         """Ten times a second."""
@@ -149,6 +176,9 @@ class Fishing:
         saved["last"] = uid = saved["last"] + 1
         saved["rods"][str(uid)] = rod = {"id": item, "uid": uid, "time": time.time(), "durability": table("Rod")[str(item)]["durability"]}
         self.session.set_attr(self.session.avatar_id, ["Fish_fishRods", uid], rod, gate.PROP_AMAP)
+        if item not in saved["collectedRods"]:
+            saved["collectedRods"].append(item)
+            self.session.triumphs.check()
 
     def take(self, uid, bait):
         """He takes this rod into his hands, or another one than before, or another bait."""
@@ -364,6 +394,7 @@ class Fishing:
         if self.session.rewards.spend(data["consumeItems"]):
             known.append(skill)
             self.session.set_attr(self.session.avatar_id, ["Fish_activeSkills", skill], {}, gate.PROP_AMAP)
+            self.session.triumphs.happened("FishActiveSkill", skillId=skill)
             gate.DB.save()
 
     def forget_abilities(self):

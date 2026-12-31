@@ -2,6 +2,7 @@
 of its own, which prologue.Prologue runs. Besides what that knows, a step can have:
 
   lines   what one hears: (after how many seconds, DialogData key)
+  listens True: the lines that are still waiting come during this step (otherwise a new step ends them)
   chat    a conversation that fills the screen (DialogData key); goes on when it is over
   people  characters of the level script (Npc) who stand there from here on, instead of those before: Script.people. They do not fight
   tune    a piece of music: (bank, piece)
@@ -10,15 +11,21 @@ of its own, which prologue.Prologue runs. Besides what that knows, a step can ha
   stands  the same, but they do nothing: they see nobody
   levels  parts of the map that the client keeps hidden until it is told to show them. That takes it some seconds: so name them a step
           before he goes there
+  veils   and those that it is to hide again
+  moves   things of `sets` that go where the level script says, in the time it says: (key, None) of each (lethe.py)
+  soon    what of `sets`, `levels`, `veils` and `moves` comes later in the step: [(seconds, {key: ...})]
   breaks  things of the level script that are to be shot (Script.smash): with the last one the step is over, or after its time
+  glows   they look as the level script says (Status.stateToLogicList: an effect that belongs to a certain state)
   starts  the share of its health that the first enemy of a fight begins with
   until   a fight that is over when the first enemy has only this share left: he flees
   wards   (share, enemies, DialogData key or None): when the first one has no more than this, others come, and nothing hurts him until
           they are dead. With a share of 1 they are there from the start
+  keeper  a word in the names of those among them who protect him. The others only come along. Without it, all of them do
   weak    names of his weak spots (MonsterWeakSpotData): one of them, by chance, is open. Until it breaks, nothing else hurts him. Goes with until
   core    the name of the one that is open for the whole step
   cries   (share, DialogData key): what one hears then
   code    a passcode that he is to enter (Script.enter, codes.py)
+  paired  position of the first console, which a teammate must still hold at the second
   unmarked  the objective has no mark in the world
   sets    things of the level script that are there from here on, or change: (key, Status_state, None, GONE or properties) of each (Script.sets)
   bursts  what one sees when something is broken: {its key: (key of an effect,)}, or (key of a warning, key of the hot ground that is there
@@ -27,6 +34,11 @@ of its own, which prologue.Prologue runs. Besides what that knows, a step can ha
   zone    a place that he is to capture: (key of the script, seconds that he has to stand in it) (Script.capture)
   slag    words in the names of the enemies that leave slag, which he can throw at what is to be broken (orbs.Slag)
   swords  Crota's shield, and the keys of the swords that break it (crota.Duel). From the step with the bearer of the sword on
+  walls   the small room of M11 whose walls come closer, until he is out: (its key, that of an effect) (lethe.Room). It goes with `hold`
+  forms   what `looks` and `opens` say, for those who come with `wards`: {prefab: (looks, opens)}
+  looks   the combat states of the first enemy (MonsterCombatStateData), as [(seconds, name)]: some are invisible in the first one
+  opens   (seconds, names): weak spots of the first enemy that can be hit from then on, for one that has no body
+  wields  (SkillLiteTransformData, key of the script): each of them has this sword in his hands instead of his weapon (Script.wield)
   arena   the War Beast of the Coliseum and its tamer (coliseum.py)
   cannon  (key of a gun of the train, key of the ship, how many hits): he shoots it down (guns.Gun)
   gathers things that he is to use, all of them: (what the button says, their keys) (Script.gather). They are gone then
@@ -35,6 +47,7 @@ of its own, which prologue.Prologue runs. Besides what that knows, a step can ha
   mines   mines with a laser, until he leaves the mission: (key, how long the beam is) (mines.Mines)
   storm   it rains and thunders until the last step is over (storm.Storm)
   skiff   (key of a SpawnShip, the height and the x of the ground below it): the `help` that the level script puts on its deck comes with it
+  skiffs  [(key of a SpawnShip, a place on the ground below it)]: who is to appear there in this step comes with it, all at once
   roars   (skill, after how many seconds, ...): what the first one of `stands` does meanwhile
   flees   (after how many seconds, points): and then he runs away
 """
@@ -50,9 +63,11 @@ import coliseum
 import combat
 import contracts
 import crota
+import deathsingers
 import enemies
 import gate
 import guns
+import lethe
 import mines
 import missions
 import orbs
@@ -76,19 +91,32 @@ SHAPE = ("translation", "position", "rotation", "direction")  # what create_in_s
 # What some enemies leave for that: so their prefabs are called -> (the form, what it is while it lies there, what the button says (InteractData),
 # its mark, how many hits break a thing). The Scorch Cannon, and the prism of the Nexus. The last number is ours; in the video each of the lenses
 # cost about as many. The marks are as there: the one of GuideIconData for a rocket launcher, and a green one (with a hand in it there)
-ARMS = {"Vandal_Cannon": ("10004", "raid1huojiantong(kezhudongtuichu)", 1014, {"GuideUI_template": "Raidrocket"}, 1),
+SNOW_CANNON = "xueqiupao"
+ARMS = {SNOW_CANNON: ("102", SNOW_CANNON, 41, {"GuideUI_style": 1, "GuideUI_offset": [0, 1.5, 0]}, 1),
+        "Vandal_Cannon": ("10004", "raid1huojiantong(kezhudongtuichu)", 1014, {"GuideUI_template": "Raidrocket"}, 1),
         "Strike3_Vex_Minotaur": ("10009", "LaserPrism", 70, {"GuideUI_style": 1, "GuideUI_offset": [0, 2.4, 0]}, 8)}
 SPIN = [0.0, 0.0, 45.0]  # degrees a second: the beams in the tunnel of the Nexus, as in the video
 GONE = -1  # for the key `sets`: it is not there any more
 VOLTAGE, EVERY = 150.0, 0.5  # what a high-voltage line costs him, how often (seconds); ours, like the lid of The Pit
 HOT, WARNING, WIDE = 110.0, 1.5, 10.0  # what hot ground costs him every time (100 to 130 in the video), seconds until then, metres
 LONG = 240  # seconds, then he goes on although some of it is still there
-SHOW = 2  # UConst.SceneLevelShowType
+HIDE, SHOW = 1, 2  # UConst.SceneLevelShowType
+STANDS, MOVES = 0, 1  # MovingEnt_state
+OFTEN = 0.1  # seconds between two places of something that moves, as the live server had it
+LEAN = "MovingLevelEntity", "MovingPlatformEntity", "AttachEntityMgrEntity"  # the client has their properties from its own level script
 FLAGS = ("playSoundEffect", "is3DSoundEffect", "forceNotHLOD", "customSoundEffectType", "delayHide", "onlyPhysic", "selfIsTransitionLevel",
          "coverMaterialCategory", "needVexWarning")
 DECK = 8.0  # metres around a skiff: who is to appear there comes with it; ours
+BELOW = 4.0  # metres around the place below a skiff (`skiffs`): who is to land there comes with it; ours
 AFTER = 0.4  # seconds between two who jump down; ours
 DEEP = 25.0  # so far below the lower end of a stretch he has fallen
+
+
+def part(session, data, name, state):
+    """A part of the map is there or not. data: the entity that says so to the client, a DungeonDataEntity."""
+    session.set_attr(data, ["SceneLevelVisibleData", name], {
+        **dict.fromkeys(("materialAdditionalTime", "vexWarningTime", "delayTime"), 0.0), **dict.fromkeys(FLAGS, 0), "startHideTime": time.time(),
+        "state": state, "soundEffectPosition": [0.0, 0.0, 0.0], "afterPerformRealLevelName": "", "transitionalPerformLevelName": ""}, gate.PROP_AMAP)
 
 
 class Script:
@@ -158,6 +186,13 @@ class Script:
         """For the key `sets`. states: {name: Status_state, None if it has none, GONE, or a dict with other properties}."""
         return [(self.keys[name], state) for name, state in states.items()]
 
+    def crossing(self, steps, index, pad, effect, radius=4):
+        """Only the active pad is lit. Walking into it takes the team to the next step."""
+        step, after = steps[index:index + 2]
+        step["range"] = radius
+        step.setdefault("sets", []).extend(self.sets(**{pad: {"Status_state": THERE, "GuideUI_visible": 1}, effect: None}))
+        after.setdefault("sets", []).extend(self.sets(**{pad: GONE, effect: GONE}))
+
     def about(self, words, name, near):
         """For `sets`, too: all effects near a place whose names begin so. Many have the same name."""
         return [(key, None) for key, thing in self.things.items() if thing["Type"] == "SceneEffect" and
@@ -180,6 +215,61 @@ class Script:
         return {**self.stay(text, terminals[0][0], LONG), "code": (screens, terminals, halves), "unmarked": True, **more}
 
 
+class Materials:
+    """Guild Campaign collection practice. Replace only the bundles that expired on the ground."""
+    node = "guildMaterials"
+
+    def __init__(self, session, step):
+        self.session, self.total = session, step["materials"]
+        self.score = 0
+        x, y, z = step["at"]
+        self.drops = {session.rewards.lay(missions.BUNDLE, spot): spot
+                      for spot in ((x + 3, y, z), (x - 3, y, z), (x, y, z + 3), (x, y, z - 3))}
+        strikes.objective(session, self.node, "Guild Campaign", "Collect parts", 0, self.total)
+        self.guide()
+        session.later(0.25, session.step, self.refresh)
+
+    def guide(self):
+        session = self.session
+        session.end_node()
+        session.start_node(prologue.NODE_TARGET_POS, session.quest, "Collect the marked parts.",
+                           **prologue.target(next(iter(self.drops.values())), 2))
+
+    def refresh(self):
+        if self.session.acts.materials is not self or not self.drops:
+            return
+        rewards = self.session.rewards
+        for uid, spot in list(self.drops.items()):
+            if uid not in rewards.ground:
+                del self.drops[uid]
+                self.drops[rewards.lay(missions.BUNDLE, spot)] = spot
+            elif (self.session.position and not self.session.crew.down
+                  and math.dist(self.session.position, spot) <= 2.5):
+                # Allow walking over a marked spot even if the client omits the pickup call.
+                rewards.pick_up(uid)
+        if self.drops:
+            self.session.later(0.25, self.session.step, self.refresh)
+
+    def pick(self, uid):
+        if uid not in self.drops:
+            return
+        del self.drops[uid]
+        self.score += 5
+        strikes.progress(self.session, self.node, self.score, self.total)
+        if self.drops:
+            self.guide()
+        else:
+            self.clear()
+            self.session.held()
+
+    def clear(self):
+        for uid in self.drops:
+            self.session.rewards.remove(uid)
+        self.drops.clear()
+        self.session.set_attr(self.session.avatar_id, ["Task_taskUIControlNodes", self.node], None)
+        self.session.acts.materials = None
+
+
 class Acts:
     """What such a step has besides what the stories of the missions know, for a session's player."""
     def __init__(self, session):
@@ -188,10 +278,15 @@ class Acts:
         self.left = None  # who has fled
         self.things = {}  # what is to be shot: its health
         self.spots = {}  # and where it is
+        self.intel = None
+        self.materials = None
+        self.issakis_extra = 0.0
         self.open, self.bears = None, 0.0  # the weak spot of the boss that is open, and how much more it takes until it breaks
         self.ride = None  # behind Radegast (chase.py)
         self.code = None  # the passcode that he is to enter (codes.py)
         self.cell, self.own, self.fell = None, None, False  # the power cell; the slot of the weapon he had; he died with it in his hands
+        self.presents, self.winter_wave, self.bonus = {}, 0, 0  # Snowball gift positions, waves completed, best tier taken
+        self.snow = {}  # piles near the Snowball cannons, one refill apiece
         self.cannons, self.cannon, self.mine = {}, None, None  # entity -> (key of the script, name in ARMS); the one he has, its slot
         self.scene, self.key = {}, None  # what `sets` has put there: key of the script -> entity; the Access Key that lies there
         self.zone = None  # what he captures (contracts.Point)
@@ -203,12 +298,30 @@ class Acts:
         self.hot, self.breaks = [], {}  # places that are hot; what is to be shot -> its key
         self.shock = {}  # player -> when high voltage hurts him again
         self.arena = None  # the fight in the Coliseum
+        self.altar, self.lamps = None, 0  # the Chalice in the Abyss and its completed stops
+        self.soul = None
+        self.totems = self.darkness = None
         self.duel = None  # that with Crota
+        self.room = None  # the one whose walls come closer
+        self.swords = {}  # who has a sword of the step (wields): session -> its form, its entity, the slot of his own weapon
         self.data = None  # the entity that says which parts of the map are there
         self.mines, self.storm = None, None  # those of the mission (mines.Mines), and its weather (storm.Storm)
 
     def begin(self, step):
+        if "ir_yut" in self.step:
+            deathsingers.clear_clock(self.session)
+        if "wave" in self.step:
+            import tabernacle
+            tabernacle.clear_clock(self.session)
+        if step.get("issakis") == 2 and self.issakis_extra:
+            step = dict(step, starts=step["starts"] + self.issakis_extra)
+            if "until" in step:
+                step["until"] += self.issakis_extra
         session, before, self.step, self.guards = self.session, self.step, step, set()
+        if self.materials:
+            self.materials.clear()
+        if "materials" in step:
+            self.materials = Materials(session, step)
         if "chat" in before and session.spoken == before["chat"]:  # it took too long
             session.hush()
         if self.left in session.monsters:
@@ -220,9 +333,17 @@ class Acts:
         if self.gun:
             self.gun.over()
         self.gun = guns.Gun(session, self, *step["cannon"]) if "cannon" in step else None
+        for who in list(self.swords):
+            self.sheathe(who)
+        if "wields" in step:
+            for who in session.crew.members():
+                session.later(1.0, session.step, functools.partial(self.wield, who))
         self.wards, self.cries = list(step.get("wards", ())), list(step.get("cries", ()))
         for wait, line in step.get("lines", ()):
-            session.later(wait, session.step, lambda line=line: session.say(line))
+            if wait:
+                session.later(wait, session.step, lambda line=line: session.say(line))
+            else:  # the step may be over in the next moment
+                session.say(line)
         if "chat" in step:
             session.hush()
             session.say(step["chat"])
@@ -244,7 +365,8 @@ class Acts:
         for key in self.gathers.values():  # it took him too long
             self.set(key, GONE)
         button, keys = step.get("gathers", (0, ()))
-        self.gathers = {self.set(key, None, **strikes.usable(button, 0, None)): key for key in keys}
+        script = missions.script(session.dungeon)
+        self.gathers = {self.set(key, None, **strikes.usable(button, 0, None), **(missions.shown(script[key]) if step.get("glows") else {})): key for key in keys}
         if self.aligns:
             self.unite(False)
         if "aligns" in step:
@@ -259,10 +381,29 @@ class Acts:
             self.lose()
         if self.code:
             self.code.remove()
-        self.code = codes.Code(session, *step["code"]) if "code" in step else None
+        self.code = codes.Code(session, *step["code"], lethal=step.get("lethal", False)) if "code" in step else None
         if self.cell and "brings" not in step:
             self.put_down()
-        if "breaks" not in step:  # they are there for that. What the script gives him for some time he keeps
+        if session.dungeon == 360001:  # Snowball practice: the cannons stay between waves
+            if not before:
+                script = missions.script(session.dungeon)
+                for key, thing in script.items():
+                    if thing["Type"] == WEAPON and thing.get("PrefabID") == SNOW_CANNON:
+                        self.weapon(script, key, SNOW_CANNON, missions.place(thing))
+                barrels = [missions.place(script[key]) for key, _ in self.cannons.values()]
+                for key, thing in script.items():
+                    if thing["Type"] == "SnowBallPile" and any(math.dist(missions.place(thing), gun) <= 10 for gun in barrels):
+                        spot = missions.place(thing)
+                        eid = session.create_in_space("InteractEntity", {
+                            **missions.ids(script, key), "charid": thing["Property"]["charid"],
+                            "Interact_enable": 1, **strikes.usable(41, 0, None)}, spot)
+                        self.snow[eid] = spot
+                self.gifts(1)
+            elif "fight" in before:
+                self.winter_wave += 1
+                if self.winter_wave in (3, 6, 9, 12):
+                    self.gifts(1 + self.winter_wave // 3)
+        elif "breaks" not in step:  # they are there for that. What the script gives him for some time he keeps
             self.clear(keep=self.cannon and self.lasts(self.cannon) > 0)
         if "cell" in step:
             key, cls, spot = step["cell"]
@@ -276,7 +417,9 @@ class Acts:
             self.here = [eid for npc in step["people"] if (eid := session.create_character(npc, True))]
         if self.data is None and any("levels" in step for step in session.story):  # long before the first part: else it stays hidden
             self.data = session.create_in_space("DungeonDataEntity", {"dungeonNo": session.dungeon}, session.position)
-        self.show(step.get("levels", ()))
+        self.change({key: step[key] for key in ("levels", "veils", "moves") if key in step})
+        for wait, what in step.get("soon", ()):
+            session.later(wait, session.step, functools.partial(self.change, what))
         self.lay(step)
         if "around" in step:
             session.reinforce(step["around"])
@@ -303,26 +446,86 @@ class Acts:
             boss = session.fight[0]
             session.monsters[boss] = step["starts"] * session.full[boss]
             session.set_props(boss, {"hp": session.monsters[boss]})
+        if session.fight and "ir_yut" in step:
+            deathsingers.opening(self)
         if session.fight and self.wards and self.wards[0][0] >= 1:
             self.guard()
+        if session.fight:
+            self.form(session.fight[0], step.get("looks", ()), step.get("opens"))
         self.arena = coliseum.Arena(session, self) if "arena" in step and session.fight else None
-        if self.duel and "swords" not in step:
+        if self.room:
+            self.room.stop()
+        self.room = lethe.Room(session, *step["walls"]) if "walls" in step else None
+        if self.darkness:
+            self.darkness.clear()
+        self.darkness = crota.Darkness(self) if step.get("darkness") and session.strikes.data else None
+        if self.altar and "lantern" in step:
+            if self.altar.ready:
+                self.altar.turn += 1  # keep the new carrier after a handoff, without charging again
+            else:
+                self.altar.hide()
+                self.altar.back()  # stop a late fill if he ran out of time
+        elif self.altar:
+            if session.strikes.data and before.get("lantern") == self.altar.count and self.altar.ready:
+                self.lamps += 1
+                for reader in self.altar.lit:
+                    reader.triumphs.happened("CustomEnumTrigger", crotaLightLamp=1)
+                session.set_props(session.strikes.data, {"afterActiveAltarNum": self.lamps})
+            self.altar.leave()
+            self.altar = None
+        if "altar" in step:
+            if step["altar"][1] == 1:
+                self.lamps = 0
+            self.altar = crota.Altar(session, *step["altar"], step["at"])
+        if self.duel and not step.keys() & {"swords", "song", "blade"}:
             self.duel.leave()
             self.duel = None
+        if self.totems:
+            self.totems.clear()
+        self.totems = crota.Totems(self, step["totems"]) if "totems" in step else None
+        if "crossing" in step:
+            self.duel = deathsingers.Crossing(session, *step["crossing"])
+        if isinstance(self.duel, deathsingers.Crossing):
+            if step.get("back", (None,))[0] == self.duel.far:
+                self.duel.across()
+            if self.duel.cup.light:
+                self.duel.cup.turn += 1
+                self.duel.cup.schedule()
+        if self.soul:
+            self.soul.leave()
+            self.soul = None
+        if "oversoul" in step:
+            self.soul = crota.Oversoul(session, step["oversoul"])
+        if "song" in step and not self.duel:
+            self.duel = deathsingers.Song(session, step["song"])
         if "swords" in step:
             self.duel = self.duel or crota.Duel(session, step["swords"], step["beyond"])
             if session.fight and session.enemies.find(session.fight[0]).prefab_id == crota.BOSS:
                 self.duel.face(session.fight[0])
-        self.open = random.choice(step["weak"]) if "weak" in step else step.get("core")
+        self.revealed = False
+        if "intel" in step or self.intel and "weak" not in step:
+            import tabernacle
+            self.intel = random.choice(step["intel"]) if "intel" in step else None
+            tabernacle.intel(session, self.intel)
+        self.open = step.get("core")
+        if "weak" in step:
+            self.open = self.intel if self.intel in step["weak"] else random.choice(step["weak"])
         if self.open and session.fight:
             boss = session.fight[0]
             self.bears = combat.weak_spots(session.enemies.find(boss).prefab_id)[self.open]["healthRate"] * session.full[boss]
 
             def reveal():
                 if boss in session.guids and self.step is step and ("core" in step or self.bears > 0):
+                    self.revealed = True
+                    if self.intel:
+                        import tabernacle
+                        session.show_fight(f"Hit the glowing weak spot on the {tabernacle.POSITIONS[self.intel]} ({self.intel}).")
                     session.set_attr(boss, ["WeakSpot_weakSpotData", self.open, "state"], walker.OPEN)
 
             session.later(2.0, session.step, reveal)
+            if "wave" in step:
+                import tabernacle
+                tabernacle.waves(self, boss)
 
     def bar(self, boss):
         """His health is at the top of the screen. The client must know him first."""
@@ -351,6 +554,11 @@ class Acts:
     def carry(self, others):
         """Those of them who are to appear on the deck of the skiff come with it. Returns the others."""
         session = self.session
+        for key, spot in self.step.get("skiffs", ()):
+            crew = [enemy for enemy in others if math.dist(enemy[1], spot) < BELOW]
+            above = missions.script(session.dungeon).get(key, {}).get("Property", {}).get("position")
+            if crew and above and session.bring_all(key, above, [enemy[:3] for enemy in crew]):
+                others = [enemy for enemy in others if enemy not in crew]
         if "skiff" not in self.step:
             return others
         key, x, ground = self.step["skiff"]
@@ -374,8 +582,12 @@ class Acts:
             return combat.shut(enemy.prefab_id) if enemy else ()
         return combat.weak_spots(self.session.enemies.find(monster).prefab_id).keys() - {self.open}
 
-    def struck(self, monster, enemy, hit, amount):
+    def struck(self, monster, enemy, hit, amount, who=None):
         """What a hit costs a boss with such a weak spot. Without a hit it is something that kills him in any case."""
+        if self.bonus and hit:
+            amount *= 1 + self.gift_bonus("damageRatio")
+        if self.soul and monster == self.soul.boss and (who or self.session) not in self.soul.lit:
+            return 0.0
         if self.duel and hit and self.duel.holds(monster):
             return 0.0
         if self.arena and monster == self.arena.beast and hit:
@@ -385,9 +597,12 @@ class Acts:
             if eye and combat.spot(enemy.prefab_id, hit.get(combat.KEY_HIT_PART)) == eye:
                 return amount * (1 + combat.weak_spots(enemy.prefab_id)[eye]["hitRatio"])
             return amount
-        here = not hit or combat.spot(enemy.prefab_id, hit.get(combat.KEY_HIT_PART)) == self.open
+        spot = combat.spot(enemy.prefab_id, hit.get(combat.KEY_HIT_PART)) if hit else None
+        here = not hit or spot == self.open
         if "core" in self.step:
             return amount * (1 + combat.weak_spots(enemy.prefab_id)[self.open]["hitRatio"]) if here and hit else amount
+        if self.revealed and self.bears > 0 and amount > 0 and not here and spot in self.step["weak"]:
+            self.session.crew.wipe()
         self.bears -= amount if here else 0.0
         if self.bears > 0 or not here:
             return 0.0
@@ -402,6 +617,48 @@ class Acts:
         """Whether it counts that this player reaches the goal: a power cell has to be with him, if one of them carries it."""
         return "brings" not in step or not self.fell and (not self.own or self.carrier is who)
 
+    def gift_bonus(self, name):
+        """Red and green box effects. Older preparations lack the table."""
+        if not self.bonus:
+            return 0.0
+        row = combat.table("SnowBallBoxData").get(str(self.bonus), {})
+        if name == "maxhp":
+            return row.get("greenParams", {}).get(name, self.bonus * 0.05)
+        return row.get("redParams", {}).get(name, self.bonus * {"damageRatio": 0.25, "speedRatio": 0.1}[name])
+
+    def gift_tier(self, tier):
+        """Keep existing damage when the health cap rises. Clamp on exit."""
+        if tier == self.bonus:
+            return
+        session = self.session
+        before = session.combat.full["hp"]
+        self.bonus = tier
+        props = session.combat.grow()
+        if tier and not session.combat.dead:
+            session.combat.life["hp"] += max(0.0, session.combat.full["hp"] - before)
+            props["hp"] = session.combat.life["hp"]
+        session.set_props(session.avatar_id, props)
+
+    def gifts(self, tier):
+        """One tier of boxes at both bases. Tier zero removes the unclaimed ones."""
+        session = self.session
+        for eid in self.presents:
+            if eid in session.guids:
+                session.remove_entity(eid)
+        self.presents.clear()
+        if not tier:
+            return
+        script = missions.script(session.dungeon)
+        for key, thing in script.items():
+            if thing["Type"] != "SnowBallTreasureBox" or not (thing["Edit"].get("editName") or "").startswith(
+                    (f"红方-{tier}级", f"蓝方-{tier}级")):
+                continue
+            spot = missions.place(thing)
+            eid = session.create_in_space("InteractEntity", {
+                **missions.ids(script, key), "charid": thing["Property"]["charid"],
+                "Interact_enable": 1, **strikes.usable(thing["Interact"]["textMultiInteracts"], 0, None)}, spot)
+            self.presents[eid] = spot
+
     def use(self, eid, who=None):
         """One of the players has used something. The power cell is a weapon that he holds instead of his own, and it protects those around him."""
         session, who = self.session, who or self.session
@@ -413,8 +670,12 @@ class Acts:
         if self.gun:
             if not self.busy(who):
                 self.gun.use(eid, who)
+        if self.altar and not self.altar.ready and not self.altar.shots and not self.altar.guardian and "altar" in self.step:
+            self.altar.use(eid, who)
         if self.duel:
-            self.duel.use(eid)
+            self.duel.use(eid, who)
+        if self.soul:
+            self.soul.use(eid, who)
         if self.key and eid == self.key:
             self.take()
             session.held()
@@ -422,6 +683,22 @@ class Acts:
             self.set(self.gathers.pop(eid), GONE)
             if not self.gathers:
                 session.held()
+        if eid in self.presents:
+            if not who.combat.dead and who.position and math.dist(who.position, self.presents[eid]) <= 4:
+                self.gift_tier(min(5, 1 + self.winter_wave // 3))
+                self.gifts(0)
+            return
+        if eid in self.snow:
+            if (self.cannon and self.gunner is who and self.cannons[self.cannon][1] == SNOW_CANNON
+                    and not who.combat.dead and who.position and math.dist(who.position, self.snow[eid]) <= 4):
+                ammo = who.ammo[strikes.HAND]
+                size = prologue.magazine(ammo[1])[0]
+                if 0 < ammo[2] < size:
+                    ammo[2] = size
+                    who.show_ammo(strikes.HAND)
+                    del self.snow[eid]
+                    session.remove_entity(eid)
+            return
         if eid in self.cannons and not self.cannon and not self.busy(who):  # one of them at a time; ours
             key, arm = self.cannons[eid]
             self.gunner = who
@@ -464,11 +741,31 @@ class Acts:
 
     def claim(self, key, seconds):
         """The place that he is to capture, with its mark. The client shows the bar when he is in it."""
-        eid = self.set(key, READY, unitType=3, Interact_num=1, Interact_cfgs=[], prefabShaderDataList=[], CProgress_refreshTime=time.time(),
-                       GuideUI_template="Occupation", GuideUI_avatars=[one.avatar_id.decode() for one in self.session.crew.members()], GuideUI_offset=[0, 1.0, 0],
-                       GuideUI_style=-1, GuideUI_visible=1, GuideUI_stamp=time.time())
-        self.zone = contracts.Point(self, eid, missions.place(missions.script(self.session.dungeon)[key]), seconds, self.session.crew)
+        props = dict(unitType=3, Interact_num=1, Interact_cfgs=[], prefabShaderDataList=[], CProgress_refreshTime=time.time(),
+                     GuideUI_template="Occupation", GuideUI_avatars=[one.avatar_id.decode() for one in self.session.crew.members()],
+                     GuideUI_offset=[0, 1.0, 0], GuideUI_style=-1, GuideUI_visible=1, GuideUI_stamp=time.time())
+        if key is None:  # Guild Campaign practice. Use the quest position and the same point as the Shifting Gates lesson.
+            spot = self.step["at"]
+            point = contracts.empty(dict(charid="s3127", effectRadius=contracts.RADIUS, imgIcon="icon_prg_occupy",
+                                         needOpenUI=True, prgStyle=2, shapeLayer=1))
+            eid = self.session.create_in_space("OccupyPointPVE", dict(point, **props, Status_state=READY, Status_enabled=1), spot)
+        else:
+            spot = missions.place(missions.script(self.session.dungeon)[key])
+            eid = self.set(key, READY, **props)
+        self.zone = contracts.Point(self, eid, spot, seconds, self.session.crew)
         self.session.later(0.2, self.session.step, self.hold)
+
+    def consoles(self, step):
+        """In Break In a solo player can leave the first console. With a team both must be occupied."""
+        if len(self.session.crew.members()) <= 1:
+            return self.near(step["at"], step["range"])
+        return self.together(step["at"], step["paired"], step["range"])
+
+    def together(self, first, second, radius):
+        """Two distinct standing players, one at each location."""
+        standing = [one for one in self.session.crew.standing() if one.position]
+        return any(one is not other and math.dist(one.position, first) < radius and math.dist(other.position, second) < radius
+                   for one in standing for other in standing)
 
     def near(self, spot, far):
         """Whether one of them is there."""
@@ -503,7 +800,8 @@ class Acts:
         if self.scene.get(key) in session.guids:
             session.set_props(self.scene[key], now)
         else:
-            known = {name: value for name, value in thing["Property"].items() if value not in (None, "", [], {}) and name not in SHAPE}
+            known = {name: value for name, value in thing["Property"].items() if value not in (None, "", [], {}) and name not in SHAPE
+                     } if thing["Type"] not in LEAN else {}
             if thing["Type"] == "FilterDoor":  # the script does not say what lets one through
                 known["canPassBuffID"] = ACCESS
             if thing["Type"] == "LaserEntity":  # beams that turn
@@ -552,7 +850,7 @@ class Acts:
     def scorch(self):
         """It hurts him as long as he stands on it."""
         session = self.session
-        if session.acts is self and time.monotonic() - session.last_seen < 60:
+        if session.acts is self and (session.crew.guests if session.crew.empty else time.monotonic() - session.last_seen < 60):
             for one in session.crew.standing():
                 x, y, z = one.position
                 if any(math.hypot(x - at[0], z - at[2]) < WIDE and abs(y - at[1]) < DEEP / 5 for at in self.hot):
@@ -565,13 +863,15 @@ class Acts:
         script = missions.script(session.dungeon) if session.dungeon else {}
         keys = [key for key, thing in script.items() if thing["Type"] == WEAPON]
         if keys:
-            form, looks, number, mark, _ = ARMS[arm]
             taken = {key for key, _ in self.cannons.values()}
             key = next((key for key in keys if key not in taken), keys[0])
-            self.cannons[session.create_in_space(WEAPON, {
-                **missions.ids(script, key), "sunshinePrefabID": looks,
-                "GuideUI_visible": 1, **mark, **strikes.usable(number, 0, None, pickUpLiteTransformID=int(form))},
-                session.enemies.find(monster).pos)] = key, arm
+            self.weapon(script, key, arm, session.enemies.find(monster).pos)
+
+    def weapon(self, script, key, arm, spot):
+        form, looks, number, mark, _ = ARMS[arm]
+        self.cannons[self.session.create_in_space(WEAPON, {
+            **missions.ids(script, key), "sunshinePrefabID": looks,
+            "GuideUI_visible": 1, **mark, **strikes.usable(number, 0, None, pickUpLiteTransformID=int(form))}, spot)] = key, arm
 
     def lasts(self, eid):
         """For how many seconds he can keep such a weapon, as the level script says, or -1."""
@@ -607,18 +907,49 @@ class Acts:
             if eid in self.session.guids:
                 self.session.remove_entity(eid)
         self.cannons = mine
+        for eid in self.snow:
+            if eid in self.session.guids:
+                self.session.remove_entity(eid)
+        self.snow.clear()
+        self.gifts(0)
+        self.winter_wave = 0
+        self.gift_tier(0)
 
     def over(self):
         """He leaves the mission: with his own weapon, and without what he has found."""
         self.clear()
+        if self.materials:
+            self.materials.clear()
+        if "ir_yut" in self.step:
+            deathsingers.clear_clock(self.session)
+        if "wave" in self.step:
+            import tabernacle
+            tabernacle.clear_clock(self.session)
+        if self.code:
+            self.code.stop()
+        if self.intel:
+            import tabernacle
+            tabernacle.intel(self.session, None)
+            self.intel = None
+        if self.darkness:
+            self.darkness.clear()
+            self.darkness = None
         if self.storm:
             self.storm.over()
             self.storm = None
         if self.gun:
             self.gun.rise()
             self.gun = None
+        for who in list(self.swords):
+            self.sheathe(who)
         if self.cell:
             self.put_down()
+        if self.altar:
+            self.altar.leave()
+            self.altar = None
+        if self.soul:
+            self.soul.leave()
+            self.soul = None
         if self.duel:
             self.duel.leave()
             self.duel = None
@@ -635,10 +966,17 @@ class Acts:
         """He has died: the power cell is back at its place, and he has to get it once more. Or one of them has left."""
         who = who or self.session
         self.drop(who)
-        if self.duel and who is self.session:
-            self.duel.dead()
+        self.sheathe(who)
+        if self.altar:
+            self.altar.dead(who)
+        if self.duel:
+            self.duel.dead(who)
+        if self.soul:
+            self.soul.dead(who)
         if self.gun and self.gun.holder is who:
             self.gun.rise()
+        if self.room and who is self.session:
+            self.room.dead()
         for one in self.slag:
             if one.own and one.holder is who:
                 one.lie(one.home)
@@ -650,10 +988,56 @@ class Acts:
         who = who or self.session
         if self.ride and who is self.session:
             self.ride.revived()
+        if self.room and who is self.session:
+            self.room.revived()
+        if "wields" in self.step:
+            self.session.later(1.0, self.session.step, functools.partial(self.wield, who))
         if self.fell and self.carrier is who:
             self.fell = False
             story, step = self.session.story, self.session.step
             self.session.next_step(max(number for number in range(step) if "cell" in story[number]))
+
+    def form(self, monster, looks, opens):
+        """An enemy that one does not see at first, and that has no body to hit."""
+        session = self.session
+        for wait, state in looks:
+            session.later(wait, session.step, functools.partial(self.look, monster, state))
+        if opens:
+            session.later(opens[0], session.step, functools.partial(self.unlock, monster, opens[1]))
+
+    def wield(self, who):
+        """He has the sword of the step in his hands."""
+        if who in self.swords or who.combat.dead or "wields" not in self.step:
+            return
+        if self.session.acts is not self or who not in self.session.crew.members():  # he has left since
+            return
+        session, (form, key) = self.session, self.step["wields"]
+        script = missions.script(session.dungeon)
+        orb = session.create_in_space(script[key]["Type"], {**missions.ids(script, key), "visible": False}, missions.place(script[key]))
+        own = strikes.arm(who, form, orb, {"belongEtsName": script[key]["script"], "entityType": script[key]["Type"], "entityKey": key}, loaded=True)
+        if own:
+            self.swords[who] = form, orb, own
+        else:
+            session.remove_entity(orb)
+
+    def sheathe(self, who):
+        """He has his own weapon again."""
+        if who in self.swords:
+            form, orb, own = self.swords.pop(who)
+            strikes.disarm(who, form, own)
+            if orb in self.session.guids:
+                self.session.remove_entity(orb)
+
+    def look(self, monster, state):
+        """An enemy gets a combat state (NonPlayerCombatStateComponent): it is in it at once, without a way there."""
+        if monster in self.session.monsters:
+            self.session.set_props(monster, {"CombatState_curState": state, "CombatState_curStatePhase": walker.LIES_DOWN})
+
+    def unlock(self, monster, names):
+        """The client gives a weak spot a shape that can be hit only while it is open (MonsterWeakSpotCollider.AddCollisionBone)."""
+        if monster in self.session.monsters:
+            for name in names:
+                self.session.set_attr(monster, ["WeakSpot_weakSpotData", name, "state"], walker.OPEN)
 
     def lay(self, step):
         """What he is to shoot. Things that he did not get before are gone."""
@@ -661,13 +1045,18 @@ class Acts:
         for eid in self.things:
             session.remove_entity(eid)
         self.things = {}
+        self.breaks.clear()
         self.spots.clear()
         script = missions.script(session.dungeon)
         for key, cls, spot in step.get("breaks", ()):
             health = combat.health(step["kind"], session.combat.scene, session.combat.level)
             known = {name: value for name, value in script[key]["Property"].items() if name in LOOKS}
+            # What the level script wants it to look like in a certain state. The client compares the numbers (StatusComponent.DoStateChangeLogic)
+            shows = [state["Property"] for state in script[key].get("Status", {}).get("stateToLogicList", ())] if step.get("glows") else []
+            if shows:
+                known["Status_stateToLogicList"] = shows
             eid = session.create_in_space(cls, {**missions.ids(script, key), **known, "charid": step["look"],
-                                                "Status_state": CLOSED if cls == PILLAR else THERE,
+                                                "Status_state": shows[0]["logicStateID"] if shows else CLOSED if cls == PILLAR else THERE,
                                                 "maxhp": health, "hp": health, "camp": 3}, spot)
             self.things[eid] = health
             self.spots[eid] = spot
@@ -677,7 +1066,9 @@ class Acts:
 
     def hit(self, thing, damage, who=None):
         """Whether the player has hit such a thing. damage: a function, or None for an ability: that is enough."""
-        if self.mines and self.mines.explode(thing):
+        if self.altar and self.altar.shot(thing, who or self.session):
+            return True
+        if self.mines and self.mines.explode(thing) or isinstance(self.duel, deathsingers.Song) and self.duel.shot(thing):
             return True
         if thing not in self.things:
             return False
@@ -704,21 +1095,55 @@ class Acts:
                 session.later(1.0, session.step, session.held)
         return True
 
-    def show(self, levels):
+    def change(self, what):
+        """What is there from now on, and what is not."""
+        for key, state in what.get("sets", ()):
+            self.set(key, state)
+        self.show(what.get("levels", ()))
+        self.show(what.get("veils", ()), HIDE)
+        for key, _ in what.get("moves", ()):
+            self.move(key)
+
+    def move(self, key):
+        """Something goes to the last place that the level script has for it. The client follows the places that the server sends."""
+        session, thing, eid = self.session, missions.script(self.session.dungeon)[key], self.scene.get(key)
+        start, goal, seconds = missions.place(thing), thing["MovingEnt"]["destPositions"][-1]["Property"]["pos"], thing["MovingEnt"]["moveTotalTime"]
+        yaw, begin = math.radians(missions.turn(missions.script(session.dungeon), thing)), time.monotonic()
+        if eid not in session.guids:
+            return
+        session.set_props(eid, {"MovingEnt_state": MOVES, "MovingEnt_curMovingDestPos": list(goal)})
+
+        def go():
+            if session.acts is not self or eid not in session.guids:
+                return
+            part = min(1.0, (time.monotonic() - begin) / max(seconds, OFTEN))
+            spot = tuple(a + (b - a) * part for a, b in zip(start, goal))
+            session.call("update_aoi_info", gate.pb_field(1, enemies.position_info(
+                session.guids[eid], spot, yaw, math.dist(start, goal) / max(seconds, OFTEN) if part < 1 else 0.0)), quiet=True)
+            if part < 1:
+                asyncio.get_running_loop().call_later(OFTEN, go)
+            else:
+                session.set_props(eid, {"MovingEnt_curMovingDestPos": [], "MovingEnt_state": STANDS})
+
+        go()
+
+    def show(self, levels, state=SHOW):
         """The live server did this for the stones of Ikora's mission. Most fields are about how a part appears: with 0 it is simply there."""
         for name in levels:
-            self.session.set_attr(self.data, ["SceneLevelVisibleData", name], {
-                **dict.fromkeys(("materialAdditionalTime", "vexWarningTime", "delayTime"), 0.0), **dict.fromkeys(FLAGS, 0),
-                "startHideTime": time.time(), "state": SHOW, "soundEffectPosition": [0.0, 0.0, 0.0], "afterPerformRealLevelName": "",
-                "transitionalPerformLevelName": ""}, gate.PROP_AMAP)
+            part(self.session, self.data, name, state)
 
     def guard(self):
         """Others come, and protect him."""
+        if "ir_yut" in self.step:
+            deathsingers.clear_clock(self.session)
         _, others, line = self.wards.pop(0)
         self.session.strikes.protect(self.session.enemies.find(self.session.fight[0]), True)
         before = set(self.session.helpers)
         self.session.reinforce(others)
-        self.guards = set(self.session.helpers) - before
+        self.guards = {one for one in set(self.session.helpers) - before
+                       if "keeper" not in self.step or self.step["keeper"] in self.session.enemies.find(one).prefab_id}
+        for one in self.guards if "forms" in self.step else ():
+            self.form(one, *self.step["forms"].get(self.session.enemies.find(one).prefab_id, ((), None)))
         if line:
             self.session.say(line)
 
@@ -744,9 +1169,18 @@ class Acts:
 
     def gone(self, monster):
         """An enemy is dead."""
+        if "ir_yut" in self.step and monster in self.session.fight[:1]:
+            deathsingers.clear_clock(self.session)
+        if "wave" in self.step and monster in self.session.fight[:1]:
+            import tabernacle
+            tabernacle.clear_clock(self.session)
         if self.arena:
             self.arena.gone(monster)
         enemy = self.session.enemies.find(monster)
+        if self.altar and monster == self.altar.guardian and "altar" in self.step:
+            self.altar.guardian = None
+            if not self.altar.shots:
+                self.session.later(1.5, self.session.step, self.altar.complete)
         if self.duel and enemy:
             self.duel.gone(enemy)
         for arm in ARMS:
@@ -760,3 +1194,5 @@ class Acts:
             self.guards.discard(monster)
             if not self.guards and self.session.fight:
                 self.session.strikes.protect(self.session.enemies.find(self.session.fight[0]), False)
+                if "ir_yut" in self.step:
+                    deathsingers.opening(self)

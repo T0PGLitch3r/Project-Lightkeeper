@@ -71,6 +71,13 @@ way (`customEntityInteractingLowPriority`). The server makes the client take tha
 Some goods of the fishing shop are locked until a fishing level (`VendorItem.conditionID` -> `UnlockConditionData` -> `TargetListenData`, event `FishLevelUp`).
 The client only asks whether the condition is met: docs/upgrades.md, *Conditions*.
 
+## Five catches in the pond recording
+
+The seven `ReqLiftRod` results were 10, 10, 12, 10, 10, 12, 10. Two of the five catches
+needed the second pull. Each `RespFishingSuccess` gave the fish number and a map containing
+`fishId` (the same number), `fishPondId`, `size`, `count`, `first` and `sizeFirst`.
+One catch beat a previous size record. None was a first catch of its kind.
+
 ## The rules
 
 From the tables, the client's texts and `ClanFishCommonData`:
@@ -85,4 +92,4 @@ From the tables, the client's texts and `ClanFishCommonData`:
 - The abilities do what their texts say. Of two for the same thing, the better one counts (`GetFishSkillBuffValueById`).
 
 Ours, because the client has nothing about it: the weight of a fish within its `sizeRange` (who does it well gets a bigger one: the client sends a score with each
-pull), how near to the water one has to be, and where the floats land in Jiangshi and in the Red Sea Rift: those places in the water are measured by eye.
+pull), how near to the water one has to be (8 metres from the edge of a landing place, just enough for the marker of each pond on the map), and where the floats land in Jiangshi and in the Red Sea Rift: those places in the water are measured by eye.

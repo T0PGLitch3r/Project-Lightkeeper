@@ -29,6 +29,7 @@ import mods  # noqa: E402
 import newcomers  # noqa: E402
 import osiris  # noqa: E402
 import social  # noqa: E402
+import voice  # noqa: E402
 
 LOG = None
 PKI = None  # set in main()
@@ -200,23 +201,30 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Where the game's patch CDN content comes from: an override folder first, then the user's own dump.
-CONTENT_DIR = os.path.join(ROOT, "runtime", "server_content")
-DUMP_PATCH_DIR = os.path.join(ROOT, "dump", "data", "com.netease.g108na", "files", "LocalData", "Patch")
+def content_paths(root, dump=None):
+    """Keep local overrides in the project even when Prepare uses another game folder."""
+    source = dump or os.path.join(root, "dump")
+    return (os.path.join(root, "runtime", "server_content"),
+            os.path.join(source, "data", "com.netease.g108na", "files", "LocalData", "Patch"))
+
+
+CONTENT_DIR, DUMP_PATCH_DIR = content_paths(ROOT)
+
+
+def inside(folder, *names):
+    """The file with these names in a folder, or None: also if the names, which somebody else has chosen, lead out of it ("..", "C:/...")."""
+    folder = os.path.abspath(folder)
+    f = os.path.abspath(os.path.join(folder, *names))
+    return f if f.startswith(folder + os.sep) and os.path.isfile(f) else None
 
 
 def cdn_file(host, path):
     """Local file for a CDN URL, or None. runtime/server_content/<host>/<path> wins; otherwise
     g108na.update.easebar.com/pl/Global_<name> is the copy the game saved as LocalData/Patch/<name>."""
-    rel = path.lstrip("/").replace("/", os.sep)
-    if ".." in rel.split(os.sep):
-        return None
-    f = os.path.join(CONTENT_DIR, host, rel)
-    if os.path.isfile(f):
+    if f := inside(CONTENT_DIR, host, path.lstrip("/")):
         return f
     if host.endswith(".update.easebar.com") and path.startswith("/pl/Global_"):
-        f = os.path.join(DUMP_PATCH_DIR, path[len("/pl/Global_"):])
-        if os.path.isfile(f):
-            return f
+        return inside(DUMP_PATCH_DIR, path[len("/pl/Global_"):])
     return None
 
 
@@ -368,10 +376,11 @@ async def main():
     ap.add_argument("--port", type=int, default=47000)
     ap.add_argument("--log", default="runtime/server.log")
     ap.add_argument("--root", help="the project's folder, for a copy of server/ that is elsewhere (tools/prepare.py)")
+    ap.add_argument("--dump", help="where to find the local game copy for patch files")
+    ap.add_argument("--voice", action="store_true", help="voice in the fireteam; every game must run with --voice, too")
     a = ap.parse_args()
     global PKI, CONTENT_DIR, DUMP_PATCH_DIR
-    if a.root:
-        CONTENT_DIR, DUMP_PATCH_DIR = (os.path.join(a.root, os.path.relpath(folder, ROOT)) for folder in (CONTENT_DIR, DUMP_PATCH_DIR))
+    CONTENT_DIR, DUMP_PATCH_DIR = content_paths(a.root or ROOT, a.dump)
     LOG = open(a.log, "a", encoding="utf-8")
     PKI = Pki(os.path.join(os.path.dirname(os.path.abspath(a.log)), "server_pki"))
     # The game's OpenSSL reads the default CA file /usr/local/ssl/cert.pem, which drloader maps to
@@ -385,6 +394,9 @@ async def main():
     gate.LOGF = log
     gate.LOGIN_KEY = gate.LoginKey(PKI.dir)
     await loop.create_datagram_endpoint(gate.GateUdp, sock=gate.udp_socket("127.0.0.1", a.port))
+    if a.voice:
+        await voice.NODE.start(0)
+        log(f"voice: the node is at {voice.NODE.address}")
     arrivals = loop.create_task(newcomers.bring(log))  # kept, or it could be gone before it has ended
     async with srv:
         await asyncio.gather(srv.serve_forever(), arrivals)

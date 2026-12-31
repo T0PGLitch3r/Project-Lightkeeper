@@ -5,8 +5,14 @@ and `server/archive.py` which towers the player has.
 Activities > Season: a tower defense. Enemies walk along a path to the base, and the player builds towers beside it and shoots, too. In the client it
 is `TowerDefense` (`Client/Addons/TowerDefense`), its type (`ActivityRuleData.gameplayType`) is 37.
 
-The nine stages for one player are there (3500101 to 3500109, "Normal"), and the endless one (3500110). Those for a fireteam (3500201 to
-3500206) and the "Evolution" one (3500114) are not.
+The nine stages for one player are there (3500101 to 3500109, "Normal"), and the endless one (3500110). Four squad stages (3500201 to 3500204) can be started
+[solo](activities.md). The player controls the tower sites in one zone. Three additional variants run as solo practice. The local tables lack waves for
+3500205 and 3500206. They use the five and 99 rounds of 3500203 and 3500204 respectively.
+Early endless 3500111 uses the rules and 99 rounds of 3500110 on the same map.
+These routes require matching tower sites and ground paths. Their wave choices are local estimates. Evolution (3500114) and the PvP map (3500301) have solo practice routes. Both use the regular
+tower defense rules and the waves from their own stage. One player controls all sites. The local
+tables give 99 waves for Evolution and five for the PvP map. All five practice entries omit competitive win credit, stage rewards and personal records.
+Evolution has a separate talent draft after Prepare. PvP still lacks a human opponent.
 
 ## Observed in the live game
 
@@ -177,19 +183,57 @@ schedule (`TowerDefensePerkGroupData`, 1 to 12): in schedule 6, stages 3500110 a
 
 ## Proficiency and seasons
 
-Add `TowerDefProficiencyRewardData` to Prepare when the server first uses it. A local extraction yielded six rows with
-`id`, `proficiency` and `rewardID`. In `PlayerTowerDefenseOGComponent.UpdateTowerProficiencyRedDot`
-the client compares proficiency by tower group with each threshold (default 100) and checks
-whether the reward index is already in that group's claimed list. The claim sends a tower ID
-and an index. This tells us when to show a reward, but leaves how towers earn proficiency open.
+Prepare includes `TowerDefProficiencyRewardData`. Existing installations without that table need
+another Prepare for these rewards. The six thresholds are 100, 200, 500, 1,000, 1,500 and 2,000.
+The first two pay 100 Bulwark XP each and the rest pay 200 each. A claim waits if the full
+amount would exceed the weekly XP limit.
+
+`PlayerTowerDefenseOGComponent.UpdateTowerProficiencyRedDot` compares each tower group's proficiency
+with the thresholds and checks its list of claimed indices. `GiveTowerProficiencyReward` takes a
+tower and an index. The server accepts a group or one of its star variants and shares the claims.
+The two maps survive a weekly reset. The earning rule is ours. Each successful round gives ten
+points to each distinct group still deployed, up to the highest threshold. Practice stages give none.
+Run `python -I tools/test_tower_proficiency.py` after Prepare. The page and the claim button still
+need a client check.
 
 In the same component, `OnSeasonRewardClaimedChanged` observes a reward flag. I found no
 card reset signal in the TowerDefense scripts examined. The schedule used for stage perks
 and the weekly task reset do not establish a season boundary. Keep the archive intact until
 there is evidence for when a reset happens and which fields it affects.
 
+## Evolution practice
+
+Run Prepare to add `TowerAdvancePerkData`. Without that table the practice stage keeps its old
+chip shop. With it, 3500114 offers three talents in the first preparation and at each of its six
+`openShop` rounds. The first prompt waits until 15 seconds remain to let the map load. Select one
+for free. If preparation ends or is skipped without a choice, take the first card. Leaving the
+stage clears all choices. No archive or season progress is involved.
+
+The client has `ShowTalentSelection(chosenList)`, `SelectTalent(perkItemID)`,
+`OnTalentSelected(perkItemID)` and `OnTalentListSync(talentList)`. The stage has `enableShop`
+off. In an isolated client on 3500114, tapping a card and then Select sent one selection
+request and received one confirmation. The prompt also says a choice is automatic when time
+runs out. An unattended run confirmed the server sent one choice. No live selection exchange
+turned up in the recordings checked. Timing, choosing the first card on timeout, number of
+choices, cost and additive stacking are local rules. Each pick uses the row's weight, excluding talents already
+taken and ones that would affect no available tower.
+
+The 105 entries use the twelve modifiers tdn084 through tdn095. The first nine cover damage,
+firing speed and range for a tower group, all groups (element 4) or one element. The last three
+are treated as Element Impact for Solar, Arc and Void respectively. Locally that increases
+matching elemental damage from that group, with no change to untyped damage. Use the item's rate, which can differ from the
+generic modifier. Existing towers get new range and speed immediately. New builds get the same
+bonuses. Run `python -I tools/test_tower_talents.py` for selection, reset and effect checks.
+
+## Wave checks
+
+Run `python -I tools/test_bulwark_waves.py` after Prepare. This longer simulation starts each available
+stage, skips the preparation timer, spawns every scheduled enemy and checks that each has a path.
+It resolves kills directly and checks that every round advances, the base keeps its health and the
+match sends one victory. This does not test actual movement, tower damage, build cost or difficulty.
+
 ## Not there yet
 
-- The proficiency of a tower, and the end of a season, which takes all cards away.
+- The original proficiency rate and the end of a season, which takes all cards away.
 - That one sees all effects: those on the ground, and those whose buff has no picture.
-- The stages for a fireteam, and "Evolution".
+- Shared fireteam stages, role class selection and opposing players on the PvP map.

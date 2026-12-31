@@ -88,7 +88,7 @@ def result(who):
 me = player()
 same("no list yet", (store.wares(), "BlackMarketer_goodsSlotData" in me.seen, me.seen["ShopCenter_lifeRecord"]), ({}, False, {}))
 me.cs_ShopCenter__OnBuy(b"", 1, 1, True, {})
-same("nothing to buy", result(me), (False, store.WRONG))
+same("nothing to buy", result(me), (False, store.OFF_SALE))
 with open(store.WARES, "w", encoding="utf-8") as f:
     json.dump(WARES, f)
 
@@ -143,7 +143,7 @@ other = next(role for role in characters.everybody() if relics.crystal(role) and
 me.cs_HeroBlessing__ChooseHero(b"", other)
 same("another one begins anew", (me.seen["HeroBlessing_bought"], 16 in me.seen["ShopCenter_lifeRecord"]), (False, False))
 state = me.battlepass.state()
-key = next((key for key, kind in battlepass.goods().items() if kind == battlepass.ADV), None)
+key = next((key for key, kind in battlepass.goods(state["id"]).items() if kind == battlepass.ADV), None)
 if key:
     me.cs_Recharge__CheckRechargeValid(b"", key, "lightkeeper", 0)
     same("the season pass", state["adv"], battlepass.ADV)

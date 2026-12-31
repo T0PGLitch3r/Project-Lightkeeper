@@ -45,6 +45,29 @@ separate from that function. Shadowing it stopped all 84 generated courses in th
 4. **Fights.** Groups of the same part and wave that stand close together are one fight, with at most 9 enemies and one boss. A
    mission ends with the last of its great bosses (`MonsterPrefab.numericTier` 6; 5 is a small one): who would come after him within
    110 m helps him, one group after the other as his health goes down (`last_boss()`). That is ours.
+   **One boss in stages** is several monsters in the same spot, `..._Boss_A` to `..._Boss_D` (`staged()`). Only M11 has one, a giant
+   sword in the air. Its prefabs are called `M11_Cabal_Gladiator_Cleaver_Boss_A` to `_D`, but the model (`m21006`) is made of pieces of a greatsword.
+   `MonsterPrefab` describes them as "assembled 1" to "assembled 4" (AI `BT_Cabal_Machete_M11_S1` to `S4`). Its 17 pieces are weak spots in
+   three groups (`MonsterWeakSpotData`, `M11_Machete_S1` to `S3`). There are also four small "shards" (`M11_Cabal_Gladiator_Cleaver_P1` to
+   `P4`), and three platforms in the arena that can fall (`DestructibleFallingPlatform`). We do not have those yet.
+   `server/lethe.py` makes its real course of that, from a recording (below).
+   **The end of M13** (604701, `server/foretold.py`), the last mission of the main story. The names in the level script tell the order: in the arena
+   Njorun's puppet with six groups of soldiers, left and right in turn; a portal into the Chalice; a first dream with something to take at its end; a second
+   one with Harrow, eight more puppets and something to take; a way out with four groups; and in the arena the circle that is to bring Njorun
+   back, which can be shot. **Ours:** at what health of the puppet the soldiers come, which film belongs where in the dreams (two of them leave the player looking south,
+   as the dreams do), and that Njorun's phantom and the eight puppets only stand there. At the circle the player has the sword of M13
+   (`SkillLiteTransformData` 10031): the circle names its skills 1874 and 1875 as those that hurt it. Ours: that he has it only there, and that shots hurt the
+   circle, too. In the second of these films he pulls the sword out by pressing a button again and again, under a
+   bar "Njorun's Revival Ritual": the client does that by itself (`MovieComponent.M13QTEAppearance`). What is said (`camp_ch03_M13_01` to `35`) goes by the numbers and by triggers whose names
+   tell of a talk; where a line has none, its place is ours. The film of Zau'ul's wish comes at the trigger "Zau'ul's speech", in front of the arena.
+   A wall of magic bars the corridor behind the music until it is shot: a target of 7 × 10 m. The model of the level script for the wall is
+   an empty one; what one sees belongs to the target (`Status.stateToLogicList`: in state 0 the effect `e32124`). The client plays it only if the
+   state of the target is exactly that number (`StatusComponent.DoStateChangeLogic`; step key `glows`). The server sends the list along as well; three
+   quest targets do not need that (docs/quests.md), here it has not been tried without.
+   **Missing:** the second one (`可破坏物-幻影墙2`, `e32125`), which lies flat on a
+   grate at height 122, 22 m above the baths (it can be shot away, but the grate holds the player also without it, measured at nine places, z 165-187;
+   how one gets up there and on is not known, so it must not be a step yet); Harrow's shield (the client has a form for the player with a shield as well, 10032), the blow the shield helps against, and the phantom's
+   attacks. If a part of the level script is missing, the mission keeps its general course, so that it can always be finished.
 5. **Films** (`films()`, `show()`). A place has also the films of other missions that lead there. The names tell whose a film is:
    `iec_m7_outro_new`, `iec_tan2_intro_new`, `iec_jaren_quest003`. The first one comes at the start, those with "outro" at the end,
    one with "boss" when the player gets to the boss. Some leave him at a certain place (`endPos`), where the next part begins, and a
@@ -86,6 +109,56 @@ an entry under the name of the level in its `SceneLevelVisibleData`, with `state
 `Acts.show` in `server/courses.py`, the key `levels` of a step). Loading takes the client some seconds, so say it well before the player
 gets there. In a course the names are ours to know: the level scripts do not have them. They are in the memory of the client while it is
 in the map (`M10_10_Giant1`, ...; upper and lower case count).
+
+## The end of M11: Zauul, his sword and the rooms below
+
+`server/lethe.py`, tests `tools/test_lethe.py` and `tools/test_lethe_rooms.py`. From a recording of the live game (30 December 2026, client
+1.3.61482375, one player). Played with the client from Zauul's fight to the way out on 30 December 2026, one player, who was put from place to
+place and hurt Zauul through the server: the swords, the film, every hall, the shaft, the button, the small room (lost, and broken), the bridges
+and the return to Haven. Not played: the way there on foot, and two players.
+
+**The sword** is not a boss of its own: it comes while Zauul lives, and nothing hurts him until it is broken.
+
+| | Recorded |
+|---|---|
+| Around him | six Legionaries (`Wishseeker_Cabal_Legionary_SlugRifle_Normal`), there from the start |
+| Form A | he was stopped at 48.6 % of his health; ours: 50 % |
+| Form B | at 34.2 %; ours: 35 % |
+| It appears | combat state "visible" (`CombatState_curState`) 0.3 to 0.4 s after it has come. The six pieces of its group open (`WeakSpot_weakSpotData`, state 1) 1.6 to 1.7 s after it has come |
+| It is broken | with its sixth piece |
+| Two more Legionaries | at 26 % |
+| His end | he stops at 1 %, and is dead 2.7 s later. The last film begins 0.9 s after that |
+
+Form C came 0.3 s after the film had begun, became one blade ("mergeFinish") after 13.7 s, and the three platforms fell 5.6 s after that. The player was
+watching the film. Whether one can meet it by being slower is not known, and form D has not been seen: we have neither.
+
+**The rooms** are the folder "10_Final" of the level script. Their parts of the map are hidden until the server names them in `SceneLevelVisibleData`,
+and so are the walls of the small room: `10_final_c_01_small02` and `10_final_c_01_smalla` to `smalle`.
+
+| Seconds after the film | What | Where the player was |
+|---|---|---|
+| 0 | statues `a1` to `a3` (`Status_state` 256), door `a` (16). `10_final_a`, `_b` and `_c` are shown since the film began | respawn point 13 |
+| 28 | the statues move (512) | on their way up |
+| 34 | door `a` opens (192), `10_final_b_ets`, the statue of the next hall (2^44) | (1232, -259, 27) |
+| 51, 54, 56 | that statue: 2 x 2^44, 3 x 2^44, 4 x 2^44; a second later that and 512 | (1134, -247, 71), (1114, ..., 68), (1096, ..., 65) |
+| 60 | door `b` opens (32), everything of the next room is there | (1059, -246, 70) |
+| 74, 76 | the statue's platform moves, and then the walls, floor and ceiling, for 20 s | (1014, -382, 71) |
+| 101 | "Stay awake", a button (`InteractData` 210) | (983, -386, 73) |
+| 106 | he has used it: `M11RoomEnvController` (`Status_state` 2, `startTime`) makes it dark for 10 s | |
+| 116 | the small room: its walls are shown, the large one is hidden | respawn point 19 |
+| 121 | the walls come closer (`M11MovingWall`: `Status_state` 2, `startTime`) | |
+
+- The small room runs in the client. If the player does not get out, it says `MovingWallResult(False)` 24 s after `startTime`, again and again: the state
+  becomes 4, he dies 1.1 s later, and comes back to a new room that begins after 2 s. After the third blow it says `True` (21 s in the recording):
+  the state becomes 3, and 1.5 s later the small parts are hidden, and `10_final_c_02_large` and `_03_out` are shown.
+- He gets out with three punches of 3.5 s each. The client shows the button only within reach of the mark before the wall, and if he faces it. After
+  the third failure we let him out (ours): the client then needs 8 s to show how the walls break, and says `True`. The walls have to stay until then.
+- `M11MovingWall.Destroy` reports "expired IObject" when he leaves the map, since the walls were hidden before. The client catches it.
+- 10 s after that the large room sinks, for 10 s; then come the island and the first bridge. The second and third grow when he gets to their triggers.
+- The mission is won 42 s after he got out of the small room, behind the last launch pad.
+- What moves there (`MovingLevelEntity`, `MovingPlatformEntity`) gets `MovingEnt_state` 1 and `MovingEnt_curMovingDestPos`, and its place ten times a
+  second. Where to and how long is in the level script (`MovingEnt.destPositions`, `moveTotalTime`; `Acts.move`). A `MovingLevelEntity` also needs a
+  `controlName`, which only the live server knew.
 
 ## Lifts and moving platforms
 
@@ -146,6 +219,21 @@ from the start (`isStartEntity`), so in the live game something must have switch
   Both end in the call with the index 1773534942 and the name of the page, for example `M3`.
 - The door on the right of the screen: `Dungeon.OnPlayerExitDungeon` and `Gameplay.TryExitDungeon`.
 
+### Things to use that the worked out courses leave out
+
+These missions have a course that is worked out, and their level scripts have things to use (`InteractEntity`) that our server does not build.
+Nobody gets stuck: the player walks past the place and goes on. Steps with buttons are missing there. What they did on the live server is not known;
+the names are those of the level scripts, translated.
+
+| Mission | Level script | Things to use |
+|---|---|---|
+| 603601 (quest 210310) | `Gwynn_Mission2` | one without a name at (1031, 127, 313), "1-JSM thing", "4-altar", "5-after success" |
+| 603701 (in no quest) | `Estela_Mission` | the end of memory 2, the birthday present and the wooden door of memory 3, the snakeskin (twice), breaking the snake bones |
+| 219801 (in no quest) | `NPQ-D3-CHECK` | "berth 1", "berth 2", "platform 5", "platform 7" |
+
+More than half of them have a look only for the state `1 << 20`, so whoever builds them needs `glows` (`courses.py`). The Front Lines are the same:
+the devices in `JSM_Frontline_icefield_05`, `_station_01`, `_station_05`, `_campus_04` and `_campus_Boss_01` are not built.
+
 ## A course of its own for a mission
 
 A mission that somebody has recorded or filmed gets one: a module with a `story()` that makes the list of steps, and a line in
@@ -159,7 +247,7 @@ has the places, the things and the people, and the client has 23 lines for it. T
 the birthday, and the choice. The words of the objectives are ours.
 
 **Its dream house is missing**: the things and the people are at their places, but the building around them is not. It is probably a part of
-the map `Mission_Estela` that the server has to switch on (`Weather_sceneLevels`, as quests do with theirs), but we do not know a name for it. There
+the map `Mission_Estela` that the server has to switch on (`SceneLevelVisibleData`, as quests do with theirs), but we do not know a name for it. There
 is none in the tables or the level script, and a search of the running game's memory only found the name of the map itself. Not worth another search without a recording.
 
 It brought two kinds of steps:
@@ -172,7 +260,7 @@ It brought two kinds of steps:
 | Mission | Module | From |
 |---|---|---|
 | Conspiracy (604201) | `ikora.py` | a recording of the traffic ([quests.md](quests.md)) |
-| Surrounded (601301) | `rescue.py` | a video |
+| Surrounded (601301) | `rescue.py` | a video, and a recording of the traffic for the boss, the mines and the shields, see below |
 | Revelations (602001) | `revelations.py` | a video |
 | Forgotten Bounty (601401) | `bounty.py` | a video |
 | Trespassers, inside (601801) | `trespassers.py` | a video |
@@ -182,6 +270,7 @@ It brought two kinds of steps:
 | Desperado (602701) | `desperado.py` | a video |
 | Armageddon (602901) | `armageddon.py` | a video |
 | Final Choice (603702) | `finalchoice.py` | nothing: the order is inferred from the level script and the lines, see below |
+| Back Again (602202) | `library.py` | nothing: the order is inferred from the level script, see below |
 | Strike Fulminator (300205, 300206, 300208) | `fulminator.py` | a video, and a recording for what is in [strikes.md](strikes.md) |
 | Strike Nexus Interface (300501) | `nexus.py` | a video |
 | Strike The Foundry (300601, 300602) | `foundry.py` | a video |
@@ -189,6 +278,16 @@ It brought two kinds of steps:
 | Gauntlet: Blitz, Hack (210201) | `hack.py` | a video |
 | Gauntlet: Blitz, Lift Chase (210301) | `lift.py` | a video |
 | Gauntlet: Onslaught, Break In, The Menace Above, Issakis's Tabernacle (200101, 200201, 200301) | `breakin.py`, `menace.py`, `tabernacle.py` | a video |
+
+**Back Again** (602202, side quest 20305, from level 8) has no source either: a list on Game8 has the quest, but nobody describes it. Its level script `SQ-Oldcity-M1` has the places, the
+things, Zev at three of them and the groups of enemies, and `DungeonMonstersData` has the number of each enemy: the groups in `library.py` come to
+exactly those. The order is inferred from the names, the folders and the map: the first fight, the bookshelf, the corridor, the data thief (a
+Servitor), the terminal, the download, the Captain with three places of his own, the room behind the hall. Ours are the words, who of the
+enemies without a named place stands where, the 40 seconds of the download, and that the Captain falls back at two thirds and one third of his health.
+No line and no film is known. The level script also has five doors without a look and danger ground, which are not built.
+
+The quest travels into it by itself (`TaskTeleport`) and then waits for a signal (`TaskWaitEtsSignal`), whose script names the open world.
+`quests.signal_of` counts that step as part of the mission: its end is the signal, and who has left it gets back in by a tap on the quest.
 
 **The ride of Trespassers** (`chase.py`). The player sits behind Radegast, looks back and shoots. The client does nearly all of it:
 
@@ -220,6 +319,23 @@ damage are those of our rules. Those who fight at the player's side stand there,
 
 The video is from September 2025, and a few texts have changed since. Then the client's text of today stands there: "Check up on the guerrilla."
 instead of "Check on the wounded guerrilla.".
+
+**Surrounded, from a recording of the traffic** of one run (Season 7):
+
+- The Prime Servitor is protected at 60 % of his health until one support Servitor is dead, and at 30 % until three are ("7-BOSS伴生魔眼1" to "3").
+  It ends in the moment the last of them dies, while a Wretch is still alive: only the Servitors count (`keeper`), not the Dregs that come with the first.
+  The bar in the video had looked like 78 % and 42 %. When the others come to help him is ours.
+- Sixteen `TripMine` are there from when he goes to the bridge. `rescue.MINES` has them by key, because many have the same name, with the length of each
+  beam (from `infaredEndpoint`). The live server gives them a `delayExplodeTime` of 0.5; ours is that of the strike, 0.3. Fourteen explosions
+  (`BuffAreaMachine` "M3baozhadian") on the way are not built.
+- The Vandal beside the first Captain, that in front of the station and that of the first Skiff there are elite ones, and two Servitors come with the last Captain.
+- The line `camp_ch01_M3_05` is heard right before `06`.
+
+`tools/test_live_missions.py` checks it without the game. It was also played in the game from the first film to the return to Haven, by teleport from place to
+place, with most enemies killed from the server and the player healed by it. Seen there: the mines and their beams at the round gate, under the bridge
+and at the door after it, which go off when one walks into the beam (one costs about half of health and shield) or shoots at the mine; the way
+through all three on foot; the Solar shield of the elite Vandals and the Servitors; the boss who flees at 60 % and is protected twice. Not tried: a fight
+won with weapons alone, how hard it is, and two players. Who runs straight through the door sets off three mines; by the damage counted, that leaves hardly any health.
 
 Still missing in these missions:
 

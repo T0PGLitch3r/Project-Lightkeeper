@@ -1,4 +1,4 @@
-"""Iron Commander: three characters go on an operation without the player, and he collects what they have got two hours later (docs/commander.md).
+"""Iron Commander: three characters go on an operation without the player, and he collects what they have got up to two hours later (docs/commander.md).
 
 Table of the client: DeployActionData (the operations: what a team should have, the key that it costs, minutes, how much more or less there is).
 The team of an operation counts for one, and for one more each if all three together, and if each of them, have the Power that is asked for."""
@@ -35,6 +35,21 @@ def asked(session, gameplay, by_level, by_stage):
         if season["level"] > 0 and season["stage"] >= int(stage):
             found = power
     return found
+
+
+def duration(minutes, rank):
+    """The highest unlocked DeployTimeChange tier sets the percentage of the usual time."""
+    features = combat.table("SeasonFeatureDataS4")
+    tier, percent = 0, 100
+    for level, row in combat.table("SeasonLevelDataS4").items():
+        if int(level) > rank:
+            continue
+        for effect in row.get("effect", ()):
+            feature = features.get(str(effect), {})
+            if (feature.get("feature") == "DeployTimeChange" and feature.get("level", 0) > tier
+                    and 0 < feature.get("number", 0) <= 100):
+                tier, percent = feature["level"], feature["number"]
+    return minutes * 60 * percent / 100
 
 
 def shown(team):
@@ -80,7 +95,8 @@ class Commander:
         """He sends a team."""
         session, state, data = self.session, self.state(), operation(gameplay)
         away = {role for team in state["teams"] for role in team["members"].split("_")}
-        if (not data or session.avatar.get("teamLevel", 1) < data["unlockTeamLevel"] or not done(session, gameplay) or len(set(roles)) != TEAM
+        if (not data or session.avatar.get("teamLevel", 1) < data["unlockTeamLevel"] or not done(session, gameplay)
+                or len(roles) != TEAM or len(set(roles)) != TEAM
                 or any(role not in session.relics.levels or role in away or state["gone"].get(role, 0) >= TIMES for role in roles)
                 or not session.rewards.pay(data["deployKeyItem"], 1)):
             session.log(f"iron commander: {gameplay} with {roles} is not possible")
@@ -88,11 +104,13 @@ class Commander:
         now = time.time()
         for role in roles:
             state["gone"][role] = state["gone"].get(role, 0) + 1
-        team = {"gameplay": int(gameplay), "members": "_".join(roles), "start": now, "end": now + 60 * data["totalTime"],
+        seconds = duration(data["totalTime"], session.season.state()["level"])
+        team = {"gameplay": int(gameplay), "members": "_".join(roles), "start": now, "end": now + seconds,
                 "share": self.share(gameplay, roles)}
         state["teams"].append(team)
         session.log(f"iron commander: {roles} go to {gameplay}")
         session.rewards.tell()
+        session.season.happened("DeployStart")
         self.tell(team)
 
     def finish(self, *numbers):

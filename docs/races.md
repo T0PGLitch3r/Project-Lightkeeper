@@ -15,6 +15,11 @@ start, counts the checkpoints, fills the nitro of the player, tells the bots whe
 | 2200101, 2200201 | 340201, 340202, 340301, 340302 | `race_02`, `race_02_charge`, `race_01rain`, `race_01rain_crush` |
 | 2200301 | 340501 | `race_snowball` |
 
+In the [solo launcher](activities.md), enter the activity alone for the ordinary weighted draw,
+or add a slash and a track number to race on that course, for example `2200101/340202`.
+An unavailable track or a track from another queue leaves the player in Haven. The choice
+is used once. The menu and repeat races keep the normal draw.
+
 All five are built alike:
 
 | In the level script | |
@@ -80,9 +85,55 @@ of the race stays on the screen.
 `DressData.vehicleID` says what an item looks like. Everybody has 6000001 from the beginning (`Dress_vehicleBag`), as in the recordings. Each character
 rides his own; the server keeps it in `runtime/gate_db.json` (`sparrows`), and it counts in the open world as well.
 
+## Winter snowballs
+
+On 340501, take a nitro bottle to gain boost and automatically hit an unfinished bot.
+The closest rival by lap and checkpoint gets hit, with ties going to the racer ahead.
+A freeze slows by 40% for three seconds and a stun by 70% for 1.5 seconds.
+The server sends the speed factor and suppresses nitro until the hit expires.
+The client drives the bots, so the actual speed change still needs measurement.
+Another hit picks a different bot. The two hit counts go into the race result.
+
+The level has ten named freeze, stun or mixed groups and three more for lap two.
+Place one bottle per group along the bot path. Mixed groups freeze on the first lap
+and stun on the second. The four unspecified groups are skipped. The positions,
+automatic targeting, timing and assignments of the two counters are local choices.
+The native SRItemGroup failed during item initialization in a client check.
+This uses the regular race bottle and a five-metre proximity check as a fallback. No manual throws or bot pickups.
+
+## Winter mines
+
+On 340501 the five Fallen mines use the positions in the level script and the 10 m radius from
+the mine prefab. Driving into one during the race slows the player without taking health.
+The local rules give a 30% speed penalty for two seconds and bring the mine back after 30 seconds.
+Overlapping mines cannot stack the penalty. Belts and mines expire independently.
+The client drives the bots and the server applies this penalty only to the player.
+
+## What the quests and Triumphs count
+
+`TargetListenData` has the names (`customEnum`). What counts "a total of" times comes at once (`CustomEnumTrigger`), what is asked of a single race with the
+finish (`GamePlaySucceed`), and only if he has reached it:
+
+| Name | When |
+|---|---|
+| `sparrowRacingBoostNum` | he goes faster (`State.Handle` 107), and no belt has done it |
+| `sparrowRacingPickBottle` | he takes a bottle |
+| `sparrowRacingHitEnemy` | he drives into an enemy |
+| `sparrowRacingFlawlessTurn` | a corner without a mistake |
+| `sparrowRacingFinishTime`, `sparrowRacingRank` | the finish only |
+
+The server does not hear how much nitro is left or for how long he is at full speed, so two Triumphs still cannot be finished: 17531, "Cross the finish line in
+first place with 3 units of nitrogen left", and 17530. At the end the client reports the places where he got slower than 75 and faster than 100
+(`SparrowRace.ReportSpeedRecord`), without a time.
+
+Nothing counts these yet either: the snowballs and places of the snow races (31901 and 31903 to 31906: `sparrowRacingSnowFireNum`, `sparrowRacingSnowFrozenNum`,
+`sparrowRacingSnowRank`) and the cups (30801 to 30806: `sparrowRacingCup`).
+
 ## Ours
 
 The names of the bots, the row of bottles and the Goblins on the other tracks, and that nothing hurts the player or his Sparrow during a race. A checkpoint
-counts if he has not left out more than three.
+counts if he has not left out more than three and the race clock is still running.
+A timeout still counts as participation. A racer who misses the finish gets the losing payout
+and no season rank or new time record, even if nobody else finishes.
 
-Not there yet: the snowballs and items of the winter race, other players, and the ranked race with its seasons.
+Not there yet: the native item controls of the winter race, other players, and the ranked race with its seasons.

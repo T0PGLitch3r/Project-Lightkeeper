@@ -1,7 +1,7 @@
-"""Crota's End, the raid (dungeons 200601 to 200604, 200605 to 200608 are the harder form): the Abyss, Ir Yut on hard and Crota.
+"""Crota's End, the raid (dungeons 200601 to 200604, 200605 to 200608 are the harder form): the Abyss, the Bridge, Ir Yut on hard and Crota.
 docs/crota.md has more. The Abyss, from the client: the way along the 16 lanterns, the respawn points, the groups (each has the number of its lantern in its name) and how many of
 each kind there are. The general plan left out most of the Thralls, because it did not know where they belong.
-Ours: how many Thralls come at which lantern, that a lantern lights up as soon as he is there, and that the bridge at the end is there when
+Ours: how many Thralls come at which lantern, which five lanterns require the Chalice, and that the bridge at the end is there when
 everybody is dead. In the game that takes the Chalice of Light, which players hand to each other, and the darkness slows them down."""
 import collections
 import functools
@@ -11,12 +11,14 @@ import re
 import time
 
 import combat
+import crew
 import missions
 import prologue
 import shields
 import strikes
 
 ABYSS, CROTA = (200601, 200605), (200604, 200608)  # normal, harder
+CROSSING = (200602, 200606)
 IR_YUT = 200607  # only the harder roster includes the two phantoms
 WIZARD, PHANTOM = "CE_Hive_Wizard_Default_Boss", "Wizard_Hive_Incarnation"
 LANTERN, GROUP = re.compile(r"Hive光能灯笼(\d+)$"), re.compile(r"刷怪笼(\d+)-\d|刷怪笼-(?:勇士|锁台怪)(\d+)")
@@ -45,6 +47,7 @@ LIGHT = 2790  # Enlightened (CrotasEndBuff, UConst.py): without it the client sh
 # take it from him: when it is full he is Enlightened, and it is back at its place
 CUP, GROWS, ENGULFED = "HiveChaliceOfLight", 2772, 2795  # its Type; the light in his hands, by stacks; "Engulfed in Light", for a full one
 FULL, BEAT, LIFT = 10, 1.5, 200  # stacks (leviathan.buff tells the client that there are 10); seconds for each; InteractData, Interact_Get_Chalice
+PASS_RANGE, PASS_TIME = 3.0, 5.0  # metres and seconds for a teammate to take a full Chalice
 INSIDE, BEARER = "克洛塔邪魔族刀剑测试内场", "CE_Hive_Knight_Cleaver_Head"
 BRIDGE = {"Status_state": 2, "enterActiveTime": 1.0, "leaveActiveTime": 0.0, "beginChangeProgress": 0.0, "maxChangeTime": 3.0}  # it has long been there
 
@@ -71,7 +74,9 @@ def number(label):
 
 def story(plan, things):
     """The course of a part of the raid (missions.plan)."""
-    dungeon = next(one for one in (*ABYSS, *CROTA, IR_YUT) if missions.script(one) is things)  # it is read only once
+    dungeon = next(one for one in (*ABYSS, *CROSSING, *CROTA, IR_YUT) if missions.script(one) is things)  # it is read only once
+    if dungeon in CROSSING:
+        return crossing(plan, things)
     if dungeon == IR_YUT:
         return ir_yut(plan)
     return abyss(plan, things, dungeon) if dungeon in ABYSS else crota(plan, things)
@@ -90,7 +95,7 @@ def ir_yut(plan):
             if not group:
                 continue
             if step is boss:
-                step = {**step, "wards": [(HALF, pair, None)]}
+                step = {**step, "wards": [(HALF, pair, None)], "ir_yut": True}
             step = {**step, "enemies": group}
         steps.append(step)
     return steps
@@ -116,7 +121,8 @@ def crota(plan, things):
         steps += [{"go": missions.GO, "at": spot, "range": NEAR, "back": back, "floor": spot[1] - 60}, step]
     steps += [{"go": missions.GO, "at": stand, "range": NEAR, "back": back, "floor": stand[1] - 60},
               {**boss, "until": HALF, "swords": next(key for key, thing in things.items() if name(thing) == INSIDE)},
-              soul]
+              {**soul, "oversoul": next(key for key, thing in things.items() if thing["Type"] == CUP),
+               "fight": f"Charge the Chalice and destroy the Oversoul ({DEADLINE}s)"}]
     points = {name(thing): tuple(missions.place(thing)) for thing in things.values() if re.match(r"内场复活点\d", name(thing))}
     spot, arena = points[max(points)], spot_of(things, "负剑者")  # the last one: on the way there, three of them have no ground
     back = spot, math.atan2(arena[0] - spot[0], arena[2] - spot[2])
@@ -127,6 +133,104 @@ def crota(plan, things):
     next(step for step in steps if "swords" in step)["beyond"] = {"to": back, "crew": sorted(crew, key=lambda enemy: enemy[0] == BEARER)}
     last["eats"] = [(thing["PrefabID"], tuple(missions.place(thing)), missions.turn(things, thing)) for thing in things.values() if SERF.match(name(thing))]
     return [*steps, last]
+
+
+TOTEM = "HiveAnnihilationTotems"
+
+
+class Totems:
+    """Alone, either order. A team has to hold the two places together."""
+    def __init__(self, acts, keys):
+        self.acts, self.session = acts, acts.session
+        self.left, self.since = {}, {}
+        things = missions.script(self.session.dungeon)
+        for key in keys:
+            self.left[key] = tuple(missions.place(things[key])), things[key]["Property"]["countdown"]
+            acts.set(key, {"GuideUI_visible": 1, "GuideUI_style": 1})
+        self.session.later(0.25, self.session.step, self.tick)
+
+    def tick(self):
+        if not self.left:
+            return
+        now, session = time.monotonic(), self.session
+        if len(self.left) == 2 and len(session.crew.members()) > 1:
+            first, second = self.left.values()
+            if not self.acts.together(first[0], second[0], 8):
+                self.since.clear()
+                session.later(0.25, session.step, self.tick)
+                return
+            if len(self.since) < 2:
+                self.since.clear()  # a teammate joined during a solo hold
+        for key, (spot, seconds) in list(self.left.items()):
+            if not self.acts.near(spot, 8):
+                self.since.pop(key, None)
+            elif now - self.since.setdefault(key, now) >= seconds:
+                self.acts.set(key, GONE)
+                del self.left[key]
+                if self.left:
+                    next_spot, duration = next(iter(self.left.values()))
+                    session.end_node()
+                    session.start_node(prologue.NODE_TARGET_POS, session.quest, f"Hold the last totem for {duration:g}s.",
+                                       **prologue.target(next_spot, 8))
+        if self.left:
+            session.later(0.25, session.step, self.tick)
+        else:
+            session.held()
+
+    def clear(self):
+        for key in self.left:
+            self.acts.set(key, GONE)
+        self.left.clear()
+
+
+def crossing(plan, things):
+    """The Bridge. SpaceData starts over a kilometre below the plate. On hard the general course visits the far bank first."""
+    plate, bridge = (next(key for key, thing in things.items() if thing["Type"] == kind)
+                     for kind in ("HiveSlateOccupyPoint", "HiveGroupBridge"))
+    home = tuple(missions.place(things[plate]))
+    far = min((tuple(missions.place(thing)) for thing in things.values() if thing["Type"] == "ProcessRebornPoint"),
+              key=lambda spot: math.dist(home, spot))
+    yaw = math.atan2(far[0] - home[0], far[2] - home[2])
+    banks = {home: [], far: []}
+    for index, fight in enumerate(plan):
+        if "enemies" in fight:
+            way = plan[index - 1]
+            bank = min(banks, key=lambda pos: math.dist(pos, way["at"]))
+            banks[bank].append(({**way, "floor": min(bank[1], way["at"][1]) - missions.FALL}, fight))
+
+    def fights(bank):
+        """Go from the bridge toward the back of the bank. Keep the waves at each place in order."""
+        for way, fight in sorted(banks[bank], key=lambda pair: math.dist(bank, pair[0]["at"])):
+            yield way
+            yield fight
+
+    def totems(bank):
+        keys = sorted((key for key, thing in things.items() if thing["Type"] == TOTEM and
+                       min(banks, key=lambda pos: math.dist(pos, missions.place(thing))) == bank), key=lambda key: missions.place(things[key])[2])
+        if len(keys) != 2:
+            return []
+        return [{"hold": 180, "at": tuple(missions.place(things[keys[0]])), "text": "Hold both marked totems for 12s each.",
+                 "totems": keys, "waves": [], "back": (bank, yaw), "floor": bank[1] - missions.FALL}]
+
+    start = {"go": missions.GO, "at": home, "range": NEAR, "back": (home, yaw), "floor": home[1] - missions.FALL}
+    across = {**start, "at": far, "sets": [(bridge, GROWING)]}
+    other = [*totems(far), *fights(far)]
+    if other:
+        other[0]["back"] = (far, yaw)
+    cup = next(key for key, thing in things.items() if thing["Type"] == CUP and name(thing) == "圣杯")
+    relic = next(key for key, thing in things.items() if thing.get("PrefabID") == RELIC and name(thing) == "邪魔族刀剑1")
+    fetch = {"hold": 240, "text": "Charge the Chalice, then take the sword.", "at": tuple(missions.place(things[cup])),
+             "waves": [], "crossing": (cup, relic, far), "floor": start["floor"], "back": start["back"]}
+    across.update(go="Cross with the sword, the Chalice or Enlightened. Bring the sword to the checkpoint.", sword_crossing=True)
+    return_to_plate = dict(start)
+    for step in [return_to_plate, across, *other]:
+        step["blade"] = True
+        if any(kind == BEARER + "_WithShield" for kind, *_ in step.get("enemies", ())):
+            step["fight"] = "Defeat the shielded Knight with the sword."
+            break
+    return [start, *fights(home), *totems(home), fetch, return_to_plate,
+            {"hold": 10 * STAND, "text": missions.GO, "at": home, "waves": [], "lines": (), "unmarked": True, "zone": (plate, STAND), "blade": True},
+            across, *other]
 
 
 def abyss(plan, things, dungeon):
@@ -151,19 +255,73 @@ def abyss(plan, things, dungeon):
     steps, back = [*plan[:below], {"go": missions.GO, "at": plate[1], "range": NEAR, **top},
                    {"hold": 10 * STAND, "text": missions.GO, "at": plate[1], "waves": [], "lines": (), "unmarked": True, "zone": (plate[0], STAND)},
                    {"go": missions.GO, "at": launch[1], "range": 5.0, "sets": [(first[0], GROWING)], **top}], None
+    cup = next(key for key, thing in things.items() if thing["Type"] == CUP and missions.place(thing)[1] < DEEP)
+    altars = {name(thing): tuple(missions.place(thing)) for thing in things.values() if thing["Type"] == "HiveLightAltar"}
+    guardian = next((thing.get("PrefabID") for thing in things.values() if name(thing) == "圣杯守护者"), None)
+    runes = collections.defaultdict(list)
+    for key, thing in things.items():
+        if thing["Type"] == "HiveRuneDestructible" and (match := re.fullmatch(r"Hive符文可破坏物(\d+)-\d+", name(thing))):
+            runes[int(match[1])].append(key)
+    # Five altars. On hard, use the last group with five runes in place of the last lamp.
+    stops = (1, 4, 8, 12, 14 if runes[14] and "Hive光能领奖台14" in altars else 16)
     for n, (key, spot) in sorted(lanterns.items()):
         back = points.get(n) or back
         way = {"go": missions.GO, "at": spot, "range": NEAR, "back": (back, math.atan2(spot[0] - back[0], spot[2] - back[2])), "floor": spot[1] - 40}
         if n == 1:  # he would fall for a kilometre
             steps.append({**way, "at": back, "take": way["back"], "sets": [(other, DARK) for other, _ in lanterns.values()]})
+        if n in stops:
+            count = stops.index(n) + 1
+            text = "Charge the Chalice and shoot the marked runes" if runes[n] else "Take the Chalice of Light and let it fill"
+            steps.append({"hold": 240, "text": f"{text} ({count}/5).",
+                          "at": altars[f"Hive光能领奖台{n}"], "waves": [], "altar": (cup, count), "runes": runes[n],
+                          "back": way["back"], "floor": way["floor"]})
+            if guardian and runes[n]:
+                for key, (label, position) in groups.items():
+                    if label == f"刷怪笼-锁台怪{n}":
+                        steps[-1]["guardian"] = guardian, position, missions.turn(things, things[key])
+                        steps[-1]["text"] = f"Charge the Chalice, shoot the marked runes and defeat the Knight ({count}/5)."
+                        break
+            way.update(go="Bring the Light to the lantern.", range=5.0, lantern=count)
+        if n > 1:
+            way["darkness"] = True
         steps += [way, {**fight, "enemies": who[n], "sets": [(key, LIT)]}]
     bridge, door = (next((key, tuple(missions.place(thing))) for key, thing in things.items() if name(thing) == label)
                     for label in ("Hive组合超灵桥-结尾", "Hive克洛塔第一关关底大门"))
-    return [*steps, {**steps[-2], "at": (door[1][0] - NEAR, *door[1][1:]), "back": (points[20], math.pi / 2), "sets": [(bridge[0], BRIDGE)]}]
+    steps[-1]["sets"].append((door[0], {"Status_state": 1}))
+    return [*steps, {"go": "Cross the bridge to the exit.", "at": (door[1][0] - NEAR, *door[1][1:]), "range": 5.0,
+                     "floor": door[1][1] - 40, "back": (points[20], math.pi / 2), "sets": [(bridge[0], BRIDGE), (door[0], OPENED)]}]
+
+
+DARK_SECONDS = 60
+
+
+class Darkness:
+    """A minute to reach the next lantern. Combat and Chalice stops are untimed locally."""
+    def __init__(self, acts):
+        self.acts, self.session = acts, acts.session
+        self.start()
+
+    def start(self):
+        session = self.session
+        session.set_props(session.strikes.data, {"darknessWipeOutConfCountDown": DARK_SECONDS, "darknessWipeOutStartTime": time.time()})
+        session.later(DARK_SECONDS, session.step, self.expire)
+
+    def expire(self):
+        if self.acts.darkness is self:
+            self.session.crew.wipe()
+            if self.acts.darkness is self:
+                self.start()
+
+    def clear(self):
+        if self.session.strikes.data:
+            self.session.set_props(self.session.strikes.data, {"darknessWipeOutStartTime": 0.0, "darknessWipeOutConfCountDown": 0})
+
+
+RETURN_SECONDS, RETURN_NODE = 90, "crotaReturn"  # local window shared by the players behind the portal
 
 
 class Portal:
-    """The way behind the large portal, for a session's player: in with the light, the Knight with the sword, and out through one of three doors.
+    """The way behind the large portal, for the team of a session: in with the light, the Knight with the sword, and out through one of three doors.
     beyond: where one arrives, and who is there (crota)."""
     def __init__(self, session, duel, beyond):
         self.session, self.duel, (self.start, self.yaw), self.crew = session, duel, beyond["to"], beyond["crew"]
@@ -171,35 +329,64 @@ class Portal:
         self.keys = {name(thing): key for key, thing in script.items() if name(thing) == OUTER or DOOR.match(name(thing)) or SPAN.match(name(thing))}
         self.doors = sorted(label for label in self.keys if DOOR.match(label))
         self.spots = {label: tuple(missions.place(script[key])) for label, key in self.keys.items()}
-        self.inside, self.right, self.there = False, None, []  # right: the door that leads out, once there are doors; there: who is inside
+        self.deadline, self.remaining = None, 0
+        self.inside, self.right, self.there = [], None, []  # the players inside; the door that leads out, once there are doors; the enemies inside
         session.later(0.3, session.step, functools.partial(self.tick, session.step))
 
     def tick(self, step):
-        """Where he is, is asked three times a second."""
+        """Where they are, is asked three times a second."""
         session, acts, duel = self.session, self.session.acts, self.duel
         if acts.duel is not duel or duel.portal is not self:
             return
-        if not self.inside:
-            lit = duel.cup.lit and not duel.own
-            if lit != (self.keys[OUTER] in acts.scene):
-                acts.set(self.keys[OUTER], OPENED if lit else GONE)
-            if lit and acts.near(self.spots[OUTER], DOORWAY):
-                self.enter()
-        elif session.position[1] < self.start[1] - FALL:
-            session.teleport(self.start, self.yaw)
-        elif self.right:
-            door = next((label for label in self.doors if acts.near(self.spots[label], DOORWAY)), None)
-            if door == self.right:
-                self.out()
-            elif door:
-                session.teleport(self.start, self.yaw)
+        if self.inside:
+            remaining = math.ceil(self.deadline - time.monotonic())
+            if remaining <= 0:
+                # A sword already carried back into the hall belongs to the player outside.
+                if duel.sword and (not duel.own or duel.holder in self.inside):
+                    duel.drop()
+                self.empty()
+            elif remaining != self.remaining:
+                self.remaining = remaining
+                for who in self.inside:
+                    strikes.progress(who, RETURN_NODE, remaining, RETURN_SECONDS)
+        opened = bool(self.inside or duel.cup.lit and not duel.own)
+        if opened != (self.keys[OUTER] in acts.scene):
+            acts.set(self.keys[OUTER], OPENED if opened else GONE)
+        for who in session.crew.standing():
+            if not who.position:
+                continue
+            if who not in self.inside:
+                if who in duel.cup.lit and not duel.own and math.dist(who.position, self.spots[OUTER]) < DOORWAY:
+                    self.enter(who)
+            elif who.position[1] < self.start[1] - FALL:
+                self.begin(who)
+            elif self.right:
+                door = next((label for label in self.doors if math.dist(who.position, self.spots[label]) < DOORWAY), None)
+                if door == self.right:
+                    self.out(who)
+                elif door:
+                    self.begin(who)
         session.later(0.3, step, functools.partial(self.tick, step))
 
-    def enter(self):
-        self.inside, before = True, set(self.session.helpers)
-        self.session.teleport(self.start, self.yaw)
-        self.session.reinforce(self.crew)
-        self.there = [monster for monster in self.session.helpers if monster not in before]
+    def put(self, who, spot, yaw):
+        """Each has a place of his own there: two in one spot can fall through the floor (crew.beside)."""
+        who.teleport(crew.beside(spot, yaw, self.session.crew.members().index(who)), yaw)
+
+    def begin(self, who):
+        """Where one arrives."""
+        self.put(who, self.start, self.yaw)
+
+    def enter(self, who):
+        """The enemies are there from the first player on."""
+        if not self.inside:
+            self.deadline, self.remaining = time.monotonic() + RETURN_SECONDS, RETURN_SECONDS
+        self.inside.append(who)
+        strikes.objective(who, RETURN_NODE, "Return through the portal", "Seconds left", self.remaining, RETURN_SECONDS)
+        self.begin(who)
+        if len(self.inside) == 1:
+            before = set(self.session.helpers)
+            self.session.reinforce(self.crew)
+            self.there = [monster for monster in self.session.helpers if monster not in before]
 
     def lead(self):
         """He has the sword: three bridges grow. In the live game those outside light two pillars for that, and tell him the rune of the right door."""
@@ -212,15 +399,30 @@ class Portal:
             if SPAN.match(label):
                 self.session.acts.set(key, GROWING)
 
-    def out(self):
-        """Back in the hall, beside the portal."""
+    def out(self, who):
+        """Back in the hall, beside the portal. The last one shuts it."""
         x, y, z = self.spots[OUTER]
-        self.shut()
-        self.session.teleport((x, y + 0.3, z + 2 * DOORWAY), 0.0)
+        self.gone(who)
+        self.put(who, (x, y + 0.3, z + 2 * DOORWAY), 0.0)
+
+    def gone(self, who):
+        """He is not inside any more."""
+        who.set_attr(who.avatar_id, ["Task_taskUIControlNodes", RETURN_NODE], None)
+        self.inside.remove(who)
+        if not self.inside:
+            self.shut()
+
+    def empty(self):
+        """There is no sword to be had in there any more: everybody back into the hall."""
+        for who in reversed(self.inside):
+            self.out(who)
 
     def shut(self):
         """Nothing is left inside."""
-        session, self.inside, self.right = self.session, False, None
+        for who in self.inside:
+            who.set_attr(who.avatar_id, ["Task_taskUIControlNodes", RETURN_NODE], None)
+        self.deadline, self.remaining = None, 0
+        session, self.inside, self.right = self.session, [], None
         for label, key in self.keys.items():
             session.acts.set(key, GONE)
         for monster in self.there:
@@ -232,71 +434,211 @@ class Portal:
 
 
 class Chalice:
-    """The Chalice of Light of a level script, for a session's player."""
+    """The Chalice of Light of a level script, for the team of a session. One carries it at a time."""
     def __init__(self, session, key):
         self.session, self.key, self.eid = session, key, None
+        self.who = session  # the session of the player who carries it, or has carried it last
         self.light = 0  # how many stacks he has while he carries it
-        self.lit = False  # whether he is Enlightened
+        self.lit = []  # the sessions of those who are Enlightened
         self.turn = 0  # how often it was taken or put back: an old timer does nothing
 
-    def lay(self):
-        """It is at its place."""
+    def lay(self, spot=None):
+        """It is at its place or on one of the altars in the Abyss."""
         script = missions.script(self.session.dungeon)
         self.eid = self.session.create_in_space(CUP, {
             **missions.ids(script, self.key), "carryOwnerID": "", "chaliceBuffID": GROWS, "engulfedInLightBuffID": ENGULFED, "enlightenedBuffID": LIGHT,
-            "exhaustedLightBuffID": 2901, "mustLightArea": False, **strikes.usable(LIFT, 0, None)}, missions.place(script[self.key]))
+            "exhaustedLightBuffID": 2901, "mustLightArea": False, **strikes.usable(LIFT, 0, None)}, spot or missions.place(script[self.key]))
 
-    def use(self, eid):
+    def use(self, eid, who):
         """He takes it, and its light begins to grow."""
-        if eid != self.eid or self.light:
+        if self.eid is None or eid != self.eid or who in self.lit or who.combat.dead:
             return
-        self.session.set_props(eid, {"carryOwnerID": self.session.avatar_id.decode()})
+        if self.light:
+            if self.light == FULL and self.near(who):
+                self.bless(self.turn, who)
+            return
+        self.take(who)
+
+    def near(self, who):
+        return (who is not self.who and who not in self.lit and who.position is not None and self.who.position is not None
+                and math.dist(who.position, self.who.position) <= PASS_RANGE)
+
+    def take(self, who):
+        eid = self.eid
+        self.who = who
+        self.session.set_props(eid, {"carryOwnerID": who.avatar_id.decode()})
         self.turn += 1
         self.grow(self.turn)
 
     def grow(self, turn):
-        session = self.session
+        who = self.who
         if turn != self.turn:
             return
         self.light += 1
-        session.leviathan.buff(session.avatar_id, GROWS, self.light)
-        if self.light < FULL:
-            session.later(BEAT, session.step, functools.partial(self.grow, turn))
-            return
-        session.leviathan.buff(session.avatar_id, ENGULFED)  # the client says that it is full
-        session.later(BEAT, session.step, functools.partial(self.bless, turn))
+        who.leviathan.buff(who.avatar_id, GROWS, self.light)
+        if self.light == FULL:
+            who.leviathan.buff(who.avatar_id, ENGULFED)  # the client says that it is full
+        self.schedule()
 
-    def bless(self, turn):
-        """He is Enlightened."""
+    def schedule(self):
+        """Timers belong to one mission step. Continue a handoff on the next step without adding a stack."""
+        session = self.session
+        if self.light < FULL:
+            session.later(BEAT, session.step, functools.partial(self.grow, self.turn))
+            return
+        delay = PASS_TIME if any(self.near(one) for one in session.crew.standing()) else BEAT
+        session.later(delay, session.step, functools.partial(self.bless, self.turn))
+
+    def bless(self, turn, receiver=None):
+        """The outgoing carrier is Enlightened. Without a handoff it returns to its place."""
         if turn == self.turn:
             self.back()
-            self.lit = True
-            self.session.leviathan.buff(self.session.avatar_id, LIGHT)
+            self.lit = [*(one for one in self.lit if one is not self.who), self.who]
+            self.who.leviathan.buff(self.who.avatar_id, LIGHT)
+            if receiver:
+                self.take(receiver)
 
-    def dim(self):
-        """The light is gone."""
-        self.lit = False
-        self.session.leviathan.buff(self.session.avatar_id, LIGHT, 0)
+    def dim(self, who):
+        """His light is gone."""
+        self.lit = [one for one in self.lit if one is not who]
+        who.leviathan.buff(who.avatar_id, LIGHT, 0)
 
     def back(self):
         """It is out of his hands, and at its place again."""
         if self.light:
             for buff in (GROWS, ENGULFED):
-                self.session.leviathan.buff(self.session.avatar_id, buff, 0)
+                self.who.leviathan.buff(self.who.avatar_id, buff, 0)
             self.session.set_props(self.eid, {"carryOwnerID": ""})
         self.light, self.turn = 0, self.turn + 1
 
     def leave(self):
         self.back()
-        if self.lit:  # he has the light, and never took a sword with it
-            self.dim()
+        for who in self.lit:  # he has the light, and never took a sword with it
+            self.dim(who)
         if self.eid in self.session.guids:
             self.session.remove_entity(self.eid)
         self.eid = None
 
+    def dead(self, who):
+        if self.who is who:
+            self.back()
+        if who in self.lit:
+            self.dim(who)
+
+
+DEADLINE = 60  # local estimate, includes time to charge the Chalice
+
+
+class Oversoul(Chalice):
+    """After the first duel. Anyone can take the Chalice, but only the Enlightened can damage the Oversoul."""
+    def __init__(self, session, key):
+        super().__init__(session, key)
+        self.boss = session.fight[0]
+        self.lay()
+        self.arm()
+
+    def arm(self):
+        self.session.later(DEADLINE, self.session.step, self.expire)
+
+    def expire(self):
+        session = self.session
+        if session.acts.soul is self and session.monsters.get(self.boss, 0) > 0:
+            self.back()
+            for player in self.lit:
+                self.dim(player)
+            session.crew.wipe()
+            self.arm()
+
+
+RUNE_MODEL = "s3127"
+
+
+def show_rune(acts, key, rune, right):
+    """The level has no model here. The client needs an invisible one (BaseModel) to show the rune."""
+    return acts.set(key, {"charid": RUNE_MODEL, "runeIndex": rune, "Status_state": 2, "maxhp": 1.0, "hp": 1.0, "camp": 3,
+                          "GuideUI_visible": int(right)})
+
+
+class Altar(Chalice):
+    """Abyss. One player fills the Chalice for the team, then the lantern can be lit."""
+    def __init__(self, session, key, count, spot):
+        super().__init__(session, key)
+        self.count, self.ready = count, False
+        self.shots = {}
+        self.guardian = None
+        self.lay(spot)
+
+    def bless(self, turn, receiver=None):
+        if self.turn != turn or self.ready or self.shots:
+            return
+        super().bless(turn, receiver)
+        acts = self.session.acts
+        keys = acts.step.get("runes", ())
+        if not keys:
+            self.complete()
+            return
+        self.turn += 1  # a teammate who took the Chalice keeps it without charging again
+        if guard := acts.step.get("guardian"):
+            before = set(self.session.helpers)
+            self.session.reinforce([guard])
+            for eid in set(self.session.helpers) - before:
+                if (enemy := self.session.enemies.find(eid)) and enemy.prefab_id == guard[0]:
+                    self.guardian = eid
+                    self.session.strikes.protect(enemy, True)
+                    break
+        right = random.sample(keys, max(1, len(keys) - 2))
+        reader = self.lit[0]
+        together = any(one is not reader for one in self.session.crew.standing())
+        for key, rune in zip(keys, random.sample(RUNES, len(keys))):
+            eid = show_rune(acts, key, rune, key in right and not together)
+            self.shots[eid] = key, key in right
+            if together and key in right:
+                with reader.crew.only():
+                    reader.set_props(eid, {"GuideUI_visible": 1})
+
+    def dead(self, who):
+        reader = who in self.lit
+        super().dead(who)
+        if reader:  # the remaining players must still be able to see the clues
+            for eid, (_, right) in self.shots.items():
+                if right:
+                    self.session.set_props(eid, {"GuideUI_visible": 1})
+
+    def shot(self, eid, who):
+        if eid not in self.shots:
+            return False
+        key, right = self.shots[eid]
+        if not right or who in self.lit and any(one is not who for one in self.session.crew.standing()):
+            self.session.entity_call("RuneHitFailure", eid=eid)
+            return True
+        del self.shots[eid]
+        self.session.acts.set(key, GONE)
+        if not any(marked for _, marked in self.shots.values()):
+            if self.guardian and (enemy := self.session.enemies.find(self.guardian)):
+                self.hide()
+                self.session.strikes.protect(enemy, False)
+                self.session.set_props(self.guardian, {"GuideUI_visible": 1})
+            else:
+                self.complete()
+        return True
+
+    def hide(self):
+        for key, _ in self.shots.values():
+            self.session.acts.set(key, GONE)
+        self.shots.clear()
+
+    def complete(self):
+        self.hide()
+        self.ready = True
+        self.session.held()
+
+    def leave(self):
+        self.hide()
+        super().leave()
+
 
 class Duel:
-    """Crota's shield, which only a sword breaks, for a session's player. key: that of the sword in the level script. It lies where the Knight behind
+    """Crota's shield, which only a sword breaks, for the team of a session. One at a time has a sword. key: that of the sword in the level script. It lies where the Knight behind
     the portal dies. beyond: see Portal."""
     def __init__(self, session, key, beyond):
         self.session, self.key, self.beyond = session, key, beyond
@@ -310,6 +652,7 @@ class Duel:
         self.full = 0.0  # what the client shows of it
         self.portal = None  # the way to the sword
         self.sword = self.own = None  # the sword that is there, and the slot of his own weapon while he carries it
+        self.holder = session  # the session of the player who has it, or had it last
 
     def face(self, boss):
         """Crota is there."""
@@ -349,13 +692,14 @@ class Duel:
         if enemy.prefab_id == BEARER and not self.sword:
             self.lay(tuple(enemy.pos))
 
-    def use(self, eid):
-        """He takes the chalice or the sword."""
-        if not self.own:
-            self.cup.use(eid)
-        if eid != self.sword or self.own:
+    def use(self, eid, who):
+        """One of them takes the chalice or the sword."""
+        if not (self.own and self.holder is who):
+            self.cup.use(eid, who)
+        if eid != self.sword or self.own or who not in self.portal.inside or who not in self.cup.lit or self.cup.light and self.cup.who is who:
             return
-        self.own = strikes.arm(self.session, FORM, eid, {"belongEtsName": missions.script(self.session.dungeon)[self.key]["script"],
+        self.holder = who
+        self.own = strikes.arm(who, FORM, eid, {"belongEtsName": missions.script(self.session.dungeon)[self.key]["script"],
                                                          "entityType": "InteractWeaponEntity", "entityKey": self.key}, loaded=True)
         if self.own:
             self.session.set_props(eid, {"visible": False, "GuideUI_visible": 0})
@@ -367,12 +711,13 @@ class Duel:
         session = self.session
         if sword != self.sword or not self.own:
             return
-        now, enemy = time.monotonic(), session.enemies.find(self.boss)
-        if enemy and self.holds(self.boss) and not (self.clash or self.kneels) and now >= self.calm and session.acts.near(enemy.pos, CLOSE):
+        now, enemy, who = time.monotonic(), session.enemies.find(self.boss), self.holder
+        if enemy and self.holds(self.boss) and not (self.clash or self.kneels) and now >= self.calm and who in session.crew.standing() and (
+                who.position and math.dist(who.position, enemy.pos) < CLOSE):
             self.clashes += 1
             self.clash, self.free = self.clashes, now + FREE
-            me = session.avatar_id
-            session.entity_call("SkillLite.HandleTotalSkillLiteEventFromRPC", [[me.decode(), prologue.CMD_START, {
+            me = who.avatar_id
+            who.entity_call("SkillLite.HandleTotalSkillLiteEventFromRPC", [[me.decode(), prologue.CMD_START, {
                 prologue.KEY_SKILL: PLACE, prologue.KEY_ID: PLACE + self.clash}]], eid=me)
             session.later(CLASH, session.step, functools.partial(self.end, self.clash))
             session.later(FREE + 0.5, session.step, functools.partial(self.wake, self.clash))
@@ -399,20 +744,27 @@ class Duel:
             self.lose()
         eid, own, self.sword, self.own = self.sword, self.own, None, None
         if own:
-            strikes.disarm(self.session, FORM, own)
+            strikes.disarm(self.holder, FORM, own)
         if eid in self.session.guids:
             self.session.remove_entity(eid)
-        if eid:
-            self.cup.dim()
+        if own:
+            self.cup.dim(self.holder)
+        if self.portal and self.portal.right:  # the next sword needs the next Knight
+            self.portal.empty()
 
-    def dead(self):
-        """He has died: the sword and the light are gone, the chalice is back, and he has to begin again with it, in the hall."""
-        self.cup.back()
-        self.cup.dim()
-        self.stand()
-        self.drop()
-        if self.portal and self.portal.inside:
-            self.portal.shut()
+    def dead(self, who):
+        """One of them has died, or has left: his sword and his light are gone, and so is the chalice from his hands. If nobody else has a sword or
+        looks for one, they begin again in the hall."""
+        if self.cup.who is who:
+            self.cup.back()
+        self.cup.dim(who)
+        if self.portal and who in self.portal.inside:
+            self.portal.gone(who)
+        if self.own and self.holder is who:
+            self.stand()
+            self.drop()
+        elif not self.own and self.sword and not (self.portal and self.portal.inside):  # it lay in there
+            self.drop()
 
     def leave(self):
         self.drop()
@@ -424,11 +776,10 @@ class Duel:
     def holds(self, monster):
         return monster == self.boss and self.left > 0
 
-    def strike(self, monster, hit, skill):
+    def strike(self, monster, hit, skill, who):
         """A blow with the sword. His shield it does not hurt: only a won clash does."""
-        session = self.session
-        if self.own and not self.holds(monster):
-            session.damage(monster, hit, CUTS * BLOWS[skill] * combat.growth(session.combat.level).get("baseHp", [100.0])[0], how=skill)
+        if self.own and self.holder is who and not self.holds(monster):
+            who.damage(monster, hit, CUTS * BLOWS[skill] * combat.growth(who.combat.level).get("baseHp", [100.0])[0], how=skill)
 
     def spend(self, sword):
         """The sword that has won is used up, and its part of the shield is gone."""
@@ -440,7 +791,8 @@ class Duel:
         self.drop()
         if self.left:
             return
-        session.entity_call("Behavior.RpcNotifyShieldExplode", True, 1.0, session.avatar_id.decode(), eid=self.boss)
+        self.holder.triumphs.happened("CustomEnumTrigger", crotaBeakShield=1)
+        session.entity_call("Behavior.RpcNotifyShieldExplode", True, 1.0, self.holder.avatar_id.decode(), eid=self.boss)
         self.ward(False)
         session.later(OPEN + max(0.0, self.free - time.monotonic()), session.step, self.rise)
 
@@ -449,15 +801,15 @@ class Duel:
         if self.clash == clash:
             self.lose()
 
-    def lose(self):
-        """He was too slow. In the live game Crota hits him then; here that is what he does anyway."""
-        if self.clash:
+    def lose(self, who=None):
+        """He was too slow. In the live game Crota hits him then; here that is what he does anyway. who: the player who says so."""
+        if self.clash and who in (None, self.holder):
             self.clash, self.calm = 0, max(time.monotonic(), self.free) + PAUSE
 
-    def win(self):
+    def win(self, who):
         """He has won the clash: Crota kneels, and his shield loses what a sword takes."""
         enemy = self.session.enemies.find(self.boss)
-        if not self.clash or not self.own or not self.holds(self.boss) or not enemy:
+        if not self.clash or not self.own or who is not self.holder or not self.holds(self.boss) or not enemy:
             return
         self.clash, enemy.strike = 0, []  # a blow that comes after this is an error for the client (coliseum.py)
         self.kneels, self.calm = time.monotonic(), self.free

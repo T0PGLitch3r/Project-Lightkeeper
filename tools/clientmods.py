@@ -1,4 +1,4 @@
-"""Makes server/client/mods.json from server/client/mods.py: the half of the mod menu that runs inside the client.
+"""Makes server/client/*.json from the .py files there: what runs inside the client, of the mod menu, the emotes and the switch between battle passes.
 
 The client does not compile text, so this needs CPython 3.11, the version inside the game: py -3.11 tools\\clientmods.py. The result still has
 Python's own numbers for the instructions; server/clientcode.py changes them into the game's with runtime/opmap.json."""
@@ -51,11 +51,8 @@ def compiled(text, name):
 if __name__ == "__main__":
     if sys.version_info[:2] != (3, 11):
         sys.exit("This needs Python 3.11: py -3.11 tools\\clientmods.py")
-    with open(os.path.join(HERE, "mods.py"), encoding="utf-8") as f:
-        made = {"mod": compiled(f.read(), "lightkeeper_mods.py"), "call": compiled('LKM("@")', "lightkeeper_mods"), "probe": compiled(PROBE, "lightkeeper_mods")}
-    with open(os.path.join(HERE, "mods.json"), "w", encoding="utf-8") as f:
-        json.dump(made, f, separators=(",", ":"))
-    with open(os.path.join(HERE, "emotes.py"), encoding="utf-8") as f:
-        made = {"mod": compiled(f.read(), "lightkeeper_emotes.py"), "call": compiled('LKE("@")', "lightkeeper_emotes")}
-    with open(os.path.join(HERE, "emotes.json"), "w", encoding="utf-8") as f:
-        json.dump(made, f, separators=(",", ":"))
+    for name, more in (("mods", {"call": 'LKM("@")', "probe": PROBE}), ("emotes", {"call": 'LKE("@")'}), ("passes", {})):
+        with open(os.path.join(HERE, name + ".py"), encoding="utf-8") as f:
+            made = {"mod": compiled(f.read(), f"lightkeeper_{name}.py"), **{key: compiled(text, f"lightkeeper_{name}") for key, text in more.items()}}
+        with open(os.path.join(HERE, name + ".json"), "w", encoding="utf-8") as f:
+            json.dump(made, f, separators=(",", ":"))

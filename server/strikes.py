@@ -13,19 +13,29 @@ import os
 import random
 import time
 
+import bootcamp
+import bots
 import bounties
 import bulwark
 import combat
+import commend
 import cordon
+import crew
 import enemies
+import fireteams
 import gate
+import ironbar
 import legacy
 import leviathan
 import matches
+import medley
 import missions
 import prey
 import prologue
 import rewards
+import rivals
+import social
+import training
 import trove
 
 JUMPS, WALKS = 3, 4  # UConst.BornInfo: an enemy goes to an edge and jumps down, or walks through a door
@@ -256,7 +266,10 @@ def arm(session, number, orb, data, loaded=False):
     player, form = session.avatar_id, combat.table("SkillLiteTransformData").get("Data", {}).get(number)
     if form is None:
         return None
-    own = session.slot if session.ammo else gate.NO_WEAPON  # in Haven he has none in his hands
+    # The inventory can arrive before OnSetWeapon. An empty return slot would look like a failed pickup.
+    own = session.slot if session.ammo else gate.NO_WEAPON
+    if not own:
+        own = "kinetic" if "kinetic" in session.ammo else next(iter(session.ammo))
     uid = f"{form['tmpUseWeapon']}_{next(session.combat.numbers)}"
     session.set_props(orb, {"Interact_carryOwnerID": player.decode()})
     session.set_attr(player, ["Backpack_weaponData", uid], {"weaponID": form["tmpUseWeapon"], "ammoNum": 0}, gate.PROP_AMAP)
@@ -288,7 +301,7 @@ def disarm(session, number, own):
 
 
 # Activities with a course of their own: what the session calls them
-GAMES = {"prey": prey, "legacy": legacy, "bulwark": bulwark, "leviathan": leviathan, "trove": trove}
+GAMES = {"prey": prey, "legacy": legacy, "bulwark": bulwark, "leviathan": leviathan, "trove": trove, "ironbar": ironbar}
 
 
 def rules(gameplay):
@@ -301,11 +314,40 @@ def game(gameplay):
     return next((name for name, kind in GAMES.items() if kind.dungeon(gameplay)), None)
 
 
+def event_maps(gameplay):
+    """Local combat practice only. No event match, score or prize."""
+    rule = rules(gameplay)
+    if rule.get("gameplayType") in missions.EVENTS:
+        for place in missions.maps(rule):
+            if rule["gameplayType"] == missions.STRIKE_VARIANT:
+                if combat.table("DungeonData").get(str(place), {}).get("dataEntity") != "DungeonStrikeDataEntity":
+                    continue
+            if (place in missions.dungeons(missions.EVENTS) and missions.begin(place)
+                    and any(step.get("enemies") for step in missions.plan(place))):
+                yield place
+
+
+def solo_mission(gameplay):
+    """A standalone quest mission, entered like the quest panel. Leave chains and onboarding to the quest."""
+    rule = rules(gameplay)
+    places = rule.get("dungeonList") or []
+    if rule.get("gameplayType") not in missions.KINDS or len(places) != 1:
+        return None
+    dungeon = places[0]
+    if dungeon == prologue.M1 or dungeon not in missions.dungeons(missions.KINDS):
+        return None
+    if (dungeon in prologue.MISSIONS or prologue.begin(dungeon)) and prologue.story_of(dungeon):
+        return dungeon
+
+
 def course(gameplay):
     """The dungeon of an activity, when we know what happens there: it is written down (COURSES), or missions.py works it out."""
     if kind := game(gameplay):
         return GAMES[kind].dungeon(gameplay)
     places = [cordon.dungeon(gameplay)] if rules(gameplay).get("gameplayType") == cordon.TYPE else rules(gameplay).get("dungeonList") or []
+    if rules(gameplay).get("gameplayType") in missions.SOLO_ROUTES:
+        return next((d for d in places if d in missions.dungeons(missions.SOLO_ROUTES)
+                     and combat.table("DungeonData").get(str(d), {}).get("dataEntity")), None)
     return next((dungeon for dungeon in places if dungeon in COURSES or dungeon in missions.dungeons(missions.TEAMS)), None)
 
 
@@ -357,9 +399,9 @@ def place(gameplay):
 
 def team(me, avatar, role):
     """The fireteam of a player (me: his entity id) who is on his own. The client only takes it when he is created."""
-    return {"Team_teamID": "0_" + me, "Team_teamData": {
-        "leaderID": me, "teamRecruitment": {}, "leaderRequestDict": {}, "teamJoinList": [], "teamMemberDict": {me: {
-            "id": me, "uid": int(avatar["roleid"]), "name": avatar.get("name", ""), "teamNo": 1, "joinTime": time.time(),
+    return {"Team_teamID": "0_" + me, **fireteams.settings(avatar), "Team_teamRecruitmentHistory": dict(avatar.get("listings", {})), "Team_teamData": {
+        "leaderID": me, "teamSize": fireteams.SIZE, "teamRecruitment": {}, "leaderRequestDict": {}, "teamJoinList": [], "teamMemberDict": {me: {
+            "id": me, "uid": int(avatar["roleid"]), "aid": str(avatar["roleid"]), "uniSDKId": str(avatar["roleid"]), "name": avatar.get("name", ""), "teamNo": 1, "joinTime": time.time(),
             "teamLevel": avatar.get("teamLevel", 1), "chapterLevel": 1, "roleID": role, "gameplayID": 0, "activityState": IDLE,
             "spaceno": HAVEN, "position": list(gate.SPAWN)}}}}
 
@@ -370,6 +412,8 @@ def team(me, avatar, role):
 LEGENDARY, LAST_LEGEND = 27, 15102
 CORE, CORES_A_WEEK = 4500004, 12  # the item; ConstData.LEGEND_WEEKLY_LIMIT_NUM
 CROTAS_END = range(200601, 200609)  # the raid whose data entity has the clash with Crota (docs/crota.md)
+DOWN = 10.0  # seconds that somebody who comes back waits while all of the others are down. Ours
+WHEEL = 10.0  # seconds that Shifting Gates waits for a client whose loading screen does not say that it has shown the event. Ours
 REVIVES = 2  # so often one comes back there (DungeonNumericalData 35, wipeOutLimit). After that the mission is lost
 FAST = {421: "Legend_Gold_first", 601: "Legend_Silver_first"}  # seconds: the reward (LegendMissonTaskData)
 UNDONE, REWARDED = 0, -2  # UConst.LMTaskState; without a state the client takes it as done
@@ -451,13 +495,13 @@ class Boss:
             self.until = now + next(self.plan, math.inf)
 
 
-def objective(session, node, title, description, count, number, counts=True):
-    """Show an objective, optionally with a counter, on the left of the screen."""
+def objective(session, node, title, description, count, number, counts=True, *, seconds=0.0, kind=7):
+    """Show an objective, optionally with a counter, on the left of the screen. kind: TaskTypeEnum, 7 is a strike."""
     session.set_attr(session.avatar_id, ["Task_taskUIControlNodes", node], {
         "nodeID": node, "result": 0, "finishList": [0], "bbValueList": [count], "hideList": [1], "showLoopTask": 0,
         "startDataJs": {
-            "taskID": "defaultETSTask", "taskType": 7, "st": time.time(), "nodeTitle": title, "etsName": "",
-            "timeLimit": 0.0, "showTimeLimit": 1, "groupType": 0, "groupNum": 1, "taskUIStyleID": -1, "titleRightContent": "",
+            "taskID": "defaultETSTask", "taskType": kind, "st": time.time(), "nodeTitle": title, "etsName": "",
+            "timeLimit": seconds, "showTimeLimit": 1, "groupType": 0, "groupNum": 1, "taskUIStyleID": -1, "titleRightContent": "",
             "titleRightIcon": "guide_triangletile", "showTitleRightNode": 0,
             "bbList": [{
                 "nodeDesc": description, "value": number, "itemStatusType": 0,
@@ -477,10 +521,21 @@ class Strikes:
     """The strike that a session's player is in, if he is in one."""
     def __init__(self, session):
         self.session = session
+        self.percent = None  # how far the loading screen of a match is
+        self.fresh, self.waits = True, None  # he has just logged in (back); until when he waits because all of the others are down
+        # Optional solo launch for activities omitted from the current menu (docs/activities.md).
+        wanted, separator, selection = os.environ.get("DRGATE_ACTIVITY", "").partition("/")
+        self.requested = int(wanted) if wanted.isdecimal() and len(wanted) <= 10 else None
+        self.selection = int(selection) if selection.isdecimal() and len(selection) <= 10 else None
+        if separator and not self.selection:
+            self.requested = None
+        self.pack_target = None
         self.gameplay = None  # what he plays or wants to play (ActivityRuleData)
         self.week = of_the_week()  # what his page of the Legendary Campaign shows if he has the limits
         self.today = {}  # which of several activities some entries of the menu stand for
         self.party = None  # those who look for a strike with him (matches.py)
+        self.fireteam = fireteams.Fireteam(session)
+        self.ironbar = ironbar.Bar(session)
         self.plan, self.until, self.ready = None, 0.0, False  # the way into it, and until when it waits; what he has said
         self.voting = True
         self.leave()
@@ -491,7 +546,10 @@ class Strikes:
             if self.node:
                 self.session.set_attr(self.session.avatar_id, ["Task_taskUIControlNodes", self.node], None)
             self.session.mutated.leave()
+        self.fixed_prey = False
         self.course, self.level = None, None
+        self.session.banner.clear()
+        self.ironbar.leave()
         self.step, self.since = -1, 0.0  # since: when this step began
         self.node, self.count, self.number = None, 0, 1  # the objective on the screen, its counter and what that goes up to
         self.events = []  # what is still to happen
@@ -501,6 +559,7 @@ class Strikes:
         self.counts = collections.Counter()  # damage and healing (combat.DEALT, HEALED, TAKEN)
         self.orbs, self.filled = {}, 0  # orb -> the terminal it belongs in; how many are there
         self.slips = None, 0  # a step of the mission, and the revives that falls have cost there
+        self.tutorial_team, self.mentor_reward = {}, None
         self.revives, self.over, self.done = 0, False, False  # how often he can still come back, in the Legendary Campaign; it is lost; it is won
         self.boss, self.data = None, None  # data: the entity with the state of the strike
         self.found, self.box = None, None  # what is in the chest, and its name in the level script
@@ -528,7 +587,7 @@ class Strikes:
         have the limits (that is ours, locks.py), and what he has done there."""
         state = self.legend()
         self.today = rotation(rewards.today())
-        return {"Gameplay_legendMissionList": self.pages(),
+        return {**commend.props(self.session), "Gameplay_legendMissionList": self.pages(),
                 "Gameplay_rotateGameplay": self.today,
                 "Gameplay_LMTaskDict": {task: REWARDED if task in state["tasks"] else UNDONE for task in challenges()},
                 "Gameplay_lmWeeklyItemLimit": {int(page): cores for page, cores in state["cores"].items()}}
@@ -550,7 +609,8 @@ class Strikes:
     @property
     def game(self):
         """That of the session (GAMES), if this activity has a course of its own."""
-        return getattr(self.session, game(self.gameplay) or "", None)
+        kind = game(self.gameplay)
+        return self.ironbar if kind == "ironbar" else getattr(self.session, kind or "", None)
 
     @property
     def cordon(self):
@@ -579,8 +639,8 @@ class Strikes:
         session.rewards.give(*beaten.values())
         for index, limit in enumerate(sorted(FAST)):  # gold counts for silver as well
             if seconds < limit:
-                session.triumphs.happened("LMTargetAchived", index=index, gamePlayID=self.gameplay,
-                                          gamePlayDifficulty=rules(self.gameplay).get("difficulty"))
+                session.season.happened("LMTargetAchived", index=index, gameplayID=self.gameplay,
+                                        gamePlayDifficulty=rules(self.gameplay).get("difficulty"))
 
     # ---- the way into a strike and back ----
     def state(self, gameplay, state, **match):
@@ -594,10 +654,24 @@ class Strikes:
     def match(self, gameplay, voting=True, again=False):
         """The player wants to play a strike, or any one of a playlist, or to race. 0: he does not want to any more. voting: with others who
         look for a fireteam too. In Operation Cordon they vote for the modifiers then. again: he goes on in a tower of the Realm of the Nine."""
-        self.voting = voting
+        if gameplay and not self.fireteam.leads:  # the button of the client is the leader's, too
+            self.session.log(f"strike {gameplay}: only the leader of the fireteam can start it")
+            return
+        self.voting = voting or game(gameplay) == "ironbar" or rivals.size(gameplay) > 1 and game(gameplay) == "trove"  # a match needs somebody to play against, whichever button it was
         self.stop_looking()
         if not again and (why := self.session.conditions.locks.why(self.today.get(gameplay, gameplay))):
             self.refuse(gameplay, why)
+            return
+        if rules(gameplay).get("gameplayType") == 28 and rules(gameplay).get("enableMatch"):
+            import cardmatch
+            import duels
+            if (gameplay == duels.GAMEPLAY and cardmatch.available(self.session)
+                    and cardmatch.deck(self.session.duels) and not self.fireteam.mates()):
+                self.voting = True
+                self.plan, self.until = self.search(gameplay, [gameplay]), 0.0
+            else:
+                self.state(0, IDLE, **SEARCH)
+                self.session.entity_call("Gameplay.ServerStartGameplayFail", gameplay, NOT_OPEN, {}, eid=self.session.avatar_id)
             return
         if self.session.race.known(gameplay):
             self.plan, self.until = self.session.race.search(gameplay), 0.0
@@ -614,48 +688,98 @@ class Strikes:
             if not found:
                 self.refuse(gameplay, next(iter(reasons.values())))
                 return
-            self.plan, self.until = self.search(gameplay, found), 0.0
+            if host := self.running(found):
+                self.state(0, IDLE, **SEARCH)
+                host.bring(self.session)
+                return
+            mates = self.mates(gameplay, found)
+            if mates is not None:
+                self.plan, self.until = self.search(gameplay, found, mates), 0.0
         else:
             self.state(0, IDLE, **SEARCH)
             if gameplay:
                 self.session.entity_call("Gameplay.ServerStartGameplayFail", gameplay, NOT_OPEN, {}, eid=self.session.avatar_id)
 
-    def refuse(self, gameplay, why):
-        """The player may not play it. The client says so (locks.py)."""
+    def running(self, found):
+        """One of those activities that runs already and lets him in: where one of his fireteam is, else, for somebody alone, a PvP match with bots.
+        He does not wait then. (Ours: the client has nothing for coming back, and whether the live server filled places is not known.)"""
+        me, mates = self.session, self.fireteam.mates()
+        if not me.arrived or me.dungeon or me.offline:
+            return None
+        others = mates or [one for one in social.sessions.values() if one is not me and one.crew.bots.here and game(one.strikes.gameplay) == "ironbar"]
+        hosts = [one.crew.lead.strikes for one in others if not one.offline]
+        return next((host for host in hosts if host.gameplay in found and host.open()), None)
+
+    def refuse(self, gameplay, why, who=None):
+        """The player may not play it. The client says so (locks.py). who: the one of his fireteam who may not."""
         self.plan = None
         self.state(0, IDLE, **SEARCH)
-        self.session.entity_call("Gameplay.ServerStartGameplayFail", gameplay, *self.session.conditions.locks.refusal(gameplay, why),
+        self.session.entity_call("Gameplay.ServerStartGameplayFail", gameplay, *(who or self.session).conditions.locks.refusal(gameplay, why),
                                  eid=self.session.avatar_id)
+
+    def mates(self, gameplay, found):
+        """Those of his fireteam who come along. What is not for so many goes out of found; if nothing is left, he plays alone (ours: a few activities
+        are for one player here that were for more). Who has lost the connection stays behind. None: one of them cannot, and the client has said who."""
+        mates = [one for one in self.fireteam.mates() if not fireteams.gone(one)]
+        fits = [one for one in found if matches.size(one) > len(mates)]
+        if not mates or not fits:
+            return []
+        for one in mates:
+            asked = one.quests.asks_for(gameplay)
+            reasons = {strike: one.conditions.locks.why(strike, asked) for strike in fits}
+            fits = [strike for strike in fits if not reasons[strike]]
+            busy = not one.arrived or one.dungeon and one not in self.fireteam.together()
+            if busy or not fits:
+                import locks  # it has this module
+                self.refuse(gameplay, locks.NOT_MET if busy else next(iter(reasons.values())), one)
+                return None
+        found[:] = fits
+        return [one.strikes for one in mates]
+
+    def come_along(self, lead, gameplay, wanted, party):
+        """The leader of his fireteam has begun to look, and he comes along."""
+        self.party, self.voting = None, lead.voting
+        if rules(gameplay).get("gameplayType") == cordon.TYPE or any(rules(one).get("gameplayType") == cordon.TYPE for one in wanted):
+            mine, tower = self.session.cordon, lead.session.cordon.wish[0]
+            mine.wish, mine.with_ = lead.session.cordon.wish, mine.state()["modifiers"][str(tower)]
+        self.plan, self.until = self.search(gameplay, wanted, party=party), 0.0
 
     def known(self, gameplay):
         """Whether an activity can be played: we know the course of its dungeon, and have the level script."""
         dungeon = course(gameplay)
         try:
-            if game(gameplay):
-                return True
+            if kind := game(gameplay):
+                return kind != "ironbar" or not self.session.offline or ironbar.bots(gameplay) > 0  # offline there are only bots to play against
+            if rules(gameplay).get("gameplayType") in missions.SOLO_ROUTES:
+                return bool(dungeon and missions.names(dungeon) and level(missions.names(dungeon)[0])
+                            and missions.begin(dungeon) and any(step.get("enemies") for step in missions.plan(dungeon)))
             return bool(dungeon and (level(COURSES[dungeon]["script"]) if dungeon in COURSES else missions.plan(dungeon)))
         except OSError:
             self.session.log(f"strike {dungeon}: its level script is missing in runtime/levels (tools/gamedata.py makes it)")
 
-    def search(self, gameplay, wanted):
+    def search(self, gameplay, wanted, mates=(), party=None):
         """What the live server did until the player was in the strike. It looked for others, and after 14 seconds it took bots. wanted: what he would
-        play, any of them. Those who look for the same meet in a party (matches.py)."""
+        play, any of them. Those who look for the same meet in a party (matches.py). mates: his fireteam, which comes along; for them, party is there already."""
         player, me = self.session.avatar_id, self.session.avatar_id.decode()
         self.ready = False
-        self.party = party = matches.join(self, wanted)
+        self.party = party = party or matches.join(self, wanted, mates)
+        for one in mates:
+            one.come_along(self, gameplay, wanted, party)
         self.state(gameplay, MATCHING, confirmTime=time.time(), matchCount=len(party.members))
         yield 0.2
         while party.strike is None:
             if party.members[0] is self and (time.monotonic() > party.since + party.wait() or len(party.members) > 1 and not party.open):
                 party.strike = random.choice(party.wanted)
+                party.fill()
             else:
                 yield 0.2
         strike = party.strike
         self.session.entity_call("Match.MatchSuccess", eid=player)
         self.state(strike, FOUND, confirmTime=0.0, matchCount=0)
         yield 1.0
-        self.session.set_map(player, "Match_avatarState", {one.session.avatar_id.decode(): 0 for one in party.members})
-        self.session.set_map(player, "Match_confirmDict", {one.session.avatar_id.decode(): one.introduced(strike, one is self) for one in party.members})
+        self.session.set_map(player, "Match_avatarState", {**{one.session.avatar_id.decode(): 0 for one in party.members}, **{name: 1 for name, *_ in party.bots}})
+        self.session.set_map(player, "Match_confirmDict", {
+            **{one.session.avatar_id.decode(): one.introduced(strike, one is self) for one in party.members}, **{name: bots.ready(name) for name, *_ in party.bots}})
         self.state(strike, CONFIRMING, confirmTime=time.time(), isMatchStart=int(self.voting))
         start = time.monotonic()
         while not self.ready and not party.gone and time.monotonic() < start + CONFIRM:
@@ -668,9 +792,13 @@ class Strikes:
         if party.gone:
             self.party = None
             yield 3.0  # the client shows who it was, and closes the window
-            yield from self.search(gameplay, wanted)
+            yield from self.search_again(gameplay, wanted, party)
             return
         yield 1.0
+        if rules(strike).get("gameplayType") == 28:
+            import cardmatch
+            cardmatch.confirm(party)
+            return
         if party.members[0] is self:
             yield from self.start(strike, [one.session for one in party.members[1:]])
             return
@@ -679,10 +807,20 @@ class Strikes:
             yield 0.2
         if party.gone:  # the first one is not there any more
             self.party = None
-            yield from self.search(gameplay, wanted)
+            yield from self.search_again(gameplay, wanted, party)
             return
         self.party = None
         self.state(strike, PLAYING, **SEARCH)
+
+    def search_again(self, gameplay, wanted, party):
+        """Somebody has said no. If he is of the fireteam, that counts for all of it; if not, the leader looks again, and the others with him."""
+        if party.no and party.no.session in self.fireteam.mates():
+            self.state(0, IDLE, **SEARCH)
+        elif self.fireteam.leads:
+            found = [*wanted]
+            mates = self.mates(gameplay, found)
+            if mates is not None:
+                yield from self.search(gameplay, found, mates)
 
     def introduced(self, strike, own=True):
         """What the window with READY shows of the player. own: it is his."""
@@ -691,20 +829,30 @@ class Strikes:
                 "chapterLevel": 1, "season_level": 1, "plaqueID": 0, "curTitle": 0, "curRankTitle": {}, "guildBrief": "", "psRank": 0, "troveRank": 0,
                 **(self.session.cordon.wishes(own) if rules(strike).get("gameplayType") == cordon.TYPE else {})}
 
-    def stop_looking(self):
+    def stop_looking(self, tell=False):
+        """He does not look any more, and neither does the fireteam that looks with him. At the window with READY the others see who it was
+        first (search). tell: his own client does not know yet."""
         if party := self.party:
             self.party = None
             party.leave(self)
+            if tell:
+                self.plan = None
+                self.state(0, IDLE, **SEARCH)
+            for one in self.fireteam.mates() if party.strike is None else ():
+                if one.strikes.party is party:
+                    one.strikes.stop_looking(True)
 
-    def start(self, strike, others=()):
+    def start(self, strike, others=None, *, fixed_prey=False):
         self.state(strike, STARTING, confirmTime=-1.0)
         yield 1.0
         party, self.party = self.party, None
         if self.voting and rules(strike).get("gameplayType") == cordon.TYPE:
-            self.session.cordon.agree([one.cordon for one in others])
-        self.enter(strike, [one for one in others if not party or one.strikes in party.members])
+            self.session.cordon.agree([one.cordon for one in others or ()])
+        self.enter(strike, others if others is None else [one for one in others if not party or one.strikes in party.members])
+        self.fixed_prey = fixed_prey
         if party:
             party.off = True
+            self.session.crew.bots.wanted = len(party.bots)
         self.state(strike, PLAYING, **SEARCH)
 
     def climb(self, gameplay, again):
@@ -715,17 +863,34 @@ class Strikes:
         self.session.nine.begin(gameplay, again)
         self.state(gameplay, PLAYING, **SEARCH)
 
-    def again(self):
-        """The player starts his strike once more, after its end or in the middle of it."""
-        if self.session.nine.known(self.gameplay):
+    def once_more(self, mates):
+        """The leader starts it again, with those of his fireteam who are here, and with the strangers if he is the host."""
+        if self.gameplay:
+            crew = self.session.crew
+            strangers = [one for one in crew.guests if one not in self.fireteam.mates()]
+            self.plan, self.until = self.start(self.gameplay, [*mates, *strangers]), 0.0
+
+    def again(self, match=False, door=False):
+        """The player starts his strike once more, after its end or in the middle of it (door)."""
+        if self.game is self.ironbar and not self.over:
+            self.session.log("strike: nobody starts a match again while it is running")
+        elif self.session.nine.known(self.gameplay):
             self.match(self.gameplay)
+        elif self.gameplay and self.fireteam.together():
+            leader = self.fireteam.team.leader
+            if leader not in (self.session, *self.fireteam.together()):
+                self.session.log("strike: the leader of the fireteam is not here, and only he can start it again")
+            elif door:
+                leader.strikes.fireteam.ask_leave(self.session)
+            elif leader is self.session:  # on the result only the leader has the button, and his window takes no answer (PlayAgainSidePopUI)
+                self.fireteam.ask_again(match)
         elif self.gameplay:
             race = self.session.race
             self.plan, self.until = (race.search if race.known(self.gameplay) else self.start)(self.gameplay), 0.0
 
-    def enter(self, gameplay, others=()):
-        """The player starts a strike. others: the sessions of those who come along."""
-        dungeon = course(gameplay)
+    def enter(self, gameplay, others=None):
+        """The player starts a strike. others: the sessions of those who come along. None: all who are in the mission with him already."""
+        dungeon = ironbar.draw(gameplay) if game(gameplay) == "ironbar" else course(gameplay)
         self.session.combat.wake()
         place = None  # that of the mission (prologue.begin)
         if dungeon in COURSES:
@@ -734,14 +899,131 @@ class Strikes:
         elif kind := game(gameplay):
             place = GAMES[kind].start(dungeon)
         self.gameplay = gameplay
-        guests = others or self.session.crew.again()
+        here = self.session.crew.again()
+        guests = here if others is None else others
+        self.session.crew.guests = [one for one in here if one not in guests]  # only who does not come along is sent home
         for one in (self.session, *guests):
             one.set_props(one.avatar_id, {"Dungeon_dgNo": dungeon})
-        more = {"gameplayID": gameplay, "isMatchEnter": True, "exitSpaceNo": HAVEN, "matchData": {"gameplayID": gameplay, "avatarData": {
-            one.avatar_id.decode(): one.strikes.card(gameplay) for one in (self.session, *guests)}}}
+        if game(gameplay) == "trove":
+            return self.enter_gates(dungeon, place, [self.session, *guests])
+        self.pack_target = self.session.hunt.target(gameplay)
+        more = self.trip([self.session, *guests])
+        previous_space = self.session.space_id
         self.session.enter_dungeon(dungeon, place, **more)
+        if self.game is self.ironbar:
+            self.session.mission = None  # on these maps that is the practice for one player
         if guests:
             self.session.crew.take(guests, self.session.position, self.session.yaw if place is None else place[1], {"dungeon": dungeon, **more})
+        # RealmStrike reads the data entity while finishing the teleport, before arrive() (#363).
+        if not guests and self.cordon and self.session.space_id != previous_space and self.session.dungeon == dungeon:
+            self.create_run(time.time())
+
+    def enter_gates(self, dungeon, place, sessions):
+        """Into Shifting Gates: each has his own course of the match, in the same copy of the place (rivals.py). The teams stand beside each other
+        at the beginning."""
+        match, (spot, yaw) = rivals.Match(self.gameplay, sessions, rivals.bots(self.gameplay, len(sessions))), place
+        match.squad.line_up(spot, yaw)
+        for one in sessions:
+            one.trove.coming = match
+        for number, one in enumerate(sessions):
+            one.strikes.gameplay = self.gameplay
+            one.strikes.pack_target = None
+            more = one.strikes.trip(sessions)
+            if one is self.session:
+                one.enter_dungeon(dungeon, place, **more)
+            else:
+                one.combat.wake()
+                one.enter_space(self.session.spaceno, [*crew.beside(spot, yaw, number)], yaw, {"dungeon": dungeon, **more}, space_id=self.session.space_id)
+
+    def back_to_gates(self, match):
+        """Into Shifting Gates again after a lost connection. He begins at the bottom of the tower, as everybody did."""
+        me, old = self.session, match.rejoin(self.session)
+        me.log(f"strike: back into {old.dungeon}")
+        spot, yaw = trove.start(old.dungeon)
+        me.trove.coming, self.gameplay, self.pack_target = match, match.gameplay, None
+        me.combat.wake()
+        me.set_props(me.avatar_id, {"Dungeon_dgNo": old.dungeon})
+        me.enter_space(old.spaceno, [*crew.beside(spot, yaw, 0)], yaw, {"dungeon": old.dungeon, **self.trip([*match.members(), me])}, space_id=old.space_id)
+        me.crew.later(match.welcome, me, old)
+
+    def trip(self, sessions):
+        """What the client gets with the way into it. sessions: whom the loading screen shows."""
+        gameplay, more = self.gameplay, {"exitSpaceNo": HAVEN}
+        # Some clients have the level but no match loading card (ActivityUIHelper.GetComGamePlayData).
+        self.percent = None
+        if rules(gameplay).get("gameplayType") not in missions.SOLO_ROUTES:
+            self.percent = 0
+            more.update(gameplayID=gameplay, isMatchEnter=True, matchData={"gameplayID": gameplay, "avatarData": {
+                **{one.avatar_id.decode(): one.strikes.card(gameplay) for one in sessions},
+                **{bot.avatar_id.decode(): bot.loading() for bot in (self.session.trove.coming.squad.here if game(gameplay) == "trove" else ())}}})
+        return more
+
+    def open(self):
+        """Whether somebody can still come into this one, which has begun (ActivityRuleData.joinAfterStart). Of those with a course of their own (GAMES)
+        only the PvP matches and the hunts have it, and Operation Cordon has not. The Legendary Campaign is for one player."""
+        crew = self.session.crew
+        return bool(self.gameplay and self.data and self.session.arrived and self.session.position and not (
+            self.over or self.done or self.game and not (self.game in (self.ironbar, self.session.prey) and self.game.open()) or self.cordon or self.legendary or crew.host or crew.empty) and
+            rules(self.gameplay).get("joinAfterStart") and len(crew.members()) + len(crew.held()) < matches.size(self.gameplay))
+
+    def keeps(self, who):
+        """Whether this host's activity runs, and has a place for somebody who had lost the connection: whatever joinAfterStart says, he was in it.
+        Shifting Gates has a course for each player: rivals.lost."""
+        if self.game is self.ironbar:
+            return self.ironbar.kept and crew.role(who) in self.ironbar.match.seats
+        old, mine = self.session.crew.seats.get(crew.role(who)), self.session.crew
+        taken = [one for one in {*mine.members(), *mine.held()} if one is not old]  # his own place may have been given away after some time
+        return bool(old and len(taken) < matches.size(self.gameplay) and self.gameplay and self.data and self.session.dungeon and self.session.position
+                    and not (self.over or self.done or self.game is self.session.trove)
+                    and any(not fireteams.gone(one) for one in self.session.crew.members()))
+
+    def back(self):
+        """He has logged in again after he had lost the connection, or his game had crashed: what he was in still runs, and he goes into it. While all
+        of the others are down he waits a moment, because they may begin again just then. Not for longer: he may be the one who can help them up."""
+        me = self.session
+        if not me.settled:
+            return
+        if not me.dungeon and (match := rivals.lost(me)):
+            self.fresh = False
+            return self.back_to_gates(match)
+        host = next((one for one in getattr(me.proto, "sessions", {}).values() if one is not me and not one.crew.host and one.strikes.keeps(me)), None) if not me.dungeon else None
+        if host and host.strikes.game is not host.strikes.ironbar and all(one.combat.dead for one in host.crew.members()):
+            self.waits = self.waits or time.monotonic() + DOWN
+            if time.monotonic() < self.waits:
+                return
+        self.fresh = False
+        if host:
+            me.log(f"strike: back into {host.dungeon}")
+            host.strikes.bring(me)
+
+    def bring(self, guest):
+        """Somebody comes into the strike of this host after its beginning, or comes back."""
+        dungeon, old = self.session.dungeon, self.session.crew.seats.get(crew.role(guest))
+        old = None if old is guest else old
+        guest.combat.wake()
+        guest.set_props(guest.avatar_id, {"Dungeon_dgNo": dungeon})
+        self.session.crew.late(guest, {"dungeon": dungeon, **self.trip([*self.session.crew.members(), guest])})
+        guest.strikes.join(self)
+        guest.back = self.session.back
+        if old and self.game is not self.ironbar:  # he has logged in again. A match does this itself (Match.welcome)
+            for name in "kills", "deaths", "counts":
+                setattr(guest.strikes, name, getattr(old.strikes, name))
+            self.session.set_attr(self.data, ["avatarInfo", old.avatar_id.decode()], None)
+        self.session.set_attr(self.data, ["avatarInfo", guest.avatar_id.decode()], guest.strikes.player())
+        self.session.set_props(self.data, {"playerAvatarCnt": len(self.session.crew.members())})
+        guest.crew.later(guest.season.events.joined, self.gameplay)
+        if hasattr(self.game, "welcome"):
+            guest.crew.later(self.game.welcome, guest)
+        elif self.cordon:
+            guest.crew.later(self.session.cordon.welcome, guest)
+        self.session.log(f"strike: {guest.avatar.get('name')} comes into it")
+
+    def pass_on(self, heir):
+        """The player leaves a PvP match that ran in his session, and it goes on in that of another one (Crew.pass_on)."""
+        for name in "course", "level", "step", "since", "events", "things", "started", "data":
+            setattr(heir, name, getattr(self, name))
+        heir.lead, self.events, self.things, self.data = heir, [], {}, None
+        self.ironbar.pass_on(heir.ironbar)
 
     def join(self, lead):
         """The player comes along into the strike of another one."""
@@ -751,6 +1033,16 @@ class Strikes:
     def team(self):
         """The strikes of all who are in it, the host's first."""
         return [one.strikes for one in self.session.crew.members()]
+
+    def players(self):
+        """The strikes of all whom the client lists: in Shifting Gates those of the other teams, too."""
+        match = self.session.trove.match if self.game is self.session.trove else None
+        return [one.strikes for one in (*match.members(), *match.squad.here)] if match else self.lead.team
+
+    @property
+    def guests(self):
+        """The strikes of those who are with this host. He is not always the first of the team: if his player is gone, he is not in it."""
+        return [one.strikes for one in self.session.crew.guests]
 
     def card(self, gameplay):
         """What the loading screen shows of a player."""
@@ -762,6 +1054,10 @@ class Strikes:
 
     def exit(self):
         """The player goes back to Haven."""
+        if self.gameplay is None and not self.session.dungeon:
+            return  # he is on his way: the client can ask twice, when the time is up while he presses the button
+        self.ironbar.give_up()
+        self.session.crew.lead.crew.seats.pop(crew.role(self.session), None)
         legendary = self.over_and_out()
         self.session.entity_call("Dungeon.LeaveDungeon", self.session.dungeon, eid=self.session.avatar_id)
         self.session.set_props(self.session.avatar_id, {"Dungeon_dgNo": 0})
@@ -770,8 +1066,10 @@ class Strikes:
 
     def over_and_out(self):
         """He plays nothing any more, and is on his feet. Returns whether it was the Legendary Campaign."""
-        legendary, self.gameplay = self.legendary, None
-        self.state(0, IDLE)
+        legendary, told = self.legendary, self.over and game(self.gameplay) == "ironbar"
+        self.gameplay = None
+        if not told:  # at the end of a match the client was told; at a second time it shows the MVP once more (DungeonDataEntity._OnActivityStateChanged)
+            self.state(0, IDLE)
         self.session.combat.wake()
         return legendary
 
@@ -792,6 +1090,8 @@ class Strikes:
 
     def hand_out(self, box=None):
         more = [*self.game.extra()] if self.game is self.session.trove else []
+        if self.mentor_reward:
+            more.append(self.mentor_reward)
         for turn in range(self.session.rewards.multiplied(box, self.way)):  # each time a better one, as long as he has some left
             if turn:
                 more.append(self.reward())
@@ -802,26 +1102,41 @@ class Strikes:
                 self.session.highs.take(self.gameplay)
         self.session.rewards.won(self.gameplay, self.found, box, more)
 
+    def create_run(self, now):
+        """Send the state of the run. Its clock and the start movie still wait for arrival."""
+        kind = ("DungeonLegendaryCampaignDataEntity" if self.legendary else self.game.entity if self.game is self.session.prey else medley.kind(self.session.dungeon) if self.game is self.ironbar else
+                GAMES[game(self.gameplay)].ENTITY if self.game else
+                "RaidHiveCrotaDataEntity" if self.session.dungeon in CROTAS_END else "DungeonStrikeDataEntity")
+        if rules(self.gameplay).get("gameplayType") in missions.SOLO_ROUTES:
+            kind = combat.table("DungeonData")[str(self.session.dungeon)]["dataEntity"]
+        self.data = self.session.create_in_space(kind, {
+            "createTime": now, "gameplayID": self.gameplay, "dungeonNo": self.session.dungeon, "gameTime": -1.0,
+            "spaceid": self.session.space_id, "modelVisibleDict": {0: {}}, "avatarInfo": {one.session.avatar_id.decode(): one.player() for one in self.players()},
+            **({"initReviveTime": REVIVES, "reviveTime": REVIVES} if self.legendary else {}),
+            **(self.session.cordon.run() if self.cordon else {}), **(self.game.run() if self.game else {})}, self.session.position)
+
     def arrive(self):
         """The player stands in a new place."""
         for name, value in (("spaceno", self.session.spaceno), ("spaceid", self.session.space_id)):
             self.session.set_attr(self.session.avatar_id, ["Team_teamData", "teamMemberDict", self.session.avatar_id.decode(), name], value)
-        if not self.gameplay or course(self.gameplay) != self.session.dungeon:
+        if not self.gameplay or self.session.dungeon not in (ironbar.maps(self.gameplay) or [course(self.gameplay)]):
             return
         self.course, now = COURSES.get(self.session.dungeon), time.time()
         self.level = level(self.course["script"] if self.course else missions.names(self.session.dungeon)[0])
+        import mentor
+        rule = rules(self.gameplay)
+        self.tutorial_team = mentor.tutorial(self.team, rule)
         self.revives, self.slips = REVIVES, (None, 0)
-        kind = ("DungeonLegendaryCampaignDataEntity" if self.legendary else self.game.entity if self.game is self.session.prey else GAMES[game(self.gameplay)].ENTITY if self.game else
-                "RaidHiveCrotaDataEntity" if self.session.dungeon in CROTAS_END else "DungeonStrikeDataEntity")
-        self.data = self.session.create_in_space(kind, {
-            "createTime": now, "gameplayID": self.gameplay, "dungeonNo": self.session.dungeon, "gameTime": -1.0,
-            "spaceid": self.session.space_id, "modelVisibleDict": {0: {}}, "avatarInfo": {one.avatar_id.decode(): one.strikes.player() for one in self.session.crew.members()},
-            **({"initReviveTime": REVIVES, "reviveTime": REVIVES} if self.legendary else {}),
-            **(self.session.cordon.run() if self.cordon else {}), **(self.game.run() if self.game else {})}, self.session.position)
-        self.session.set_props(self.data, {"startTime": now, "endTime": now + 1e6, "playerAvatarCnt": len(self.session.crew.members()), "isDungeonStart": 1})
+        if self.data not in self.session.in_space:
+            self.create_run(now)
+        self.session.banner.arrive()
+        self.session.set_props(self.data, {"startTime": now, "endTime": now + 1e6, "playerAvatarCnt": len(self.players()), "isDungeonStart": 1})
+        if not self.started and self.gameplay not in bulwark.PRACTICE:
+            for one in self.team:
+                one.session.crew.later(one.session.season.events.joined, self.gameplay)
         self.started = now
         self.since = time.monotonic()
-        for guest in self.team[1:]:
+        for guest in self.guests:
             guest.join(self)
         film = combat.table("DungeonData").get(str(self.session.dungeon), {}).get("startMovieData", {})
         shown = rules(self.gameplay).get("difficulty") in film.get("difficulty", [])
@@ -829,10 +1144,20 @@ class Strikes:
             # The client plays it when the loading screen closes. It is named as a whole: a field would start it at once
             for one in self.team:
                 one.session.crew.later(one.session.set_props, one.session.avatar_id, {"Movie_curMovie": {"movieType": 0, "movieID": film["id"]}})
-        for one in self.team:
+        for one in (self, *self.guests):  # himself, too, if he is an empty host: Crew.carry_on ends it for him
             one.film = film["id"] if shown else None
+        if self.game is self.session.trove:
+            return self.loaded()
         self.later(FILM if shown else 1.5, "begin")
         self.session.entity_call("Match.MatchLoaded", eid=self.session.avatar_id)  # the loading screen closes
+
+    def loaded(self):
+        """Shifting Gates: when everything is there the loading screen draws the event of the match like a wheel, and says 100 five seconds later
+        (MatchPVELoadingProxy._OnEventResourceLoadProgress). If it is closed before that, its timers go on without it and the client reports errors."""
+        if self.percent is not None and self.percent < 100 and time.monotonic() < self.since + WHEEL:
+            return self.later(0.2, "loaded")
+        self.later(1.5, "begin")
+        self.session.entity_call("Match.MatchLoaded", eid=self.session.avatar_id)
 
     def film_over(self, film):
         """The film at the start has ended, or the player has skipped it."""
@@ -844,7 +1169,7 @@ class Strikes:
     def begin(self):
         """The strike begins. After OnTeleportOut the client shows the player only when he comes a second time."""
         self.events = [event for event in self.events if event[1] != "begin"]  # it waits for a film that never ends (FILM), and is not needed any more
-        if not self.session.crew.ready() or any(one.film for one in self.team[1:]) and time.monotonic() < self.since + FILM:
+        if not self.session.crew.ready() or any(one.film for one in self.guests) and time.monotonic() < self.since + FILM:
             return self.later(0.5, "begin")
         self.film = None
         self.session.mutated.begin()
@@ -855,7 +1180,10 @@ class Strikes:
             self.started = time.time()
             self.session.cordon.begin()
         if self.game:
-            self.session.crew.go(*GAMES[game(self.gameplay)].start(self.session.dungeon))
+            if self.game is not self.ironbar:  # there each team has its own place
+                spot, yaw = GAMES[game(self.gameplay)].start(self.session.dungeon)
+                match = self.session.trove.match if self.game is self.session.trove else None
+                self.session.crew.go(crew.beside(spot, yaw, [*match.camps].index(self.session)) if match else spot, yaw)
             self.game.begin(self.data)
         elif self.course:
             start = self.course["start"]
@@ -886,11 +1214,13 @@ class Strikes:
     def player(self, **more):
         """What the client shows of a player in the state of the strike and in its result."""
         avatar = self.session.avatar
-        return {"uid": int(avatar["roleid"]), "name": avatar.get("name", ""), "roleID": self.session.characters.role,
-                "camp": trove.CAMP if self.game is self.session.trove else 2, "guildId": "", "guildBriefName": "",
+        return {"id": self.session.avatar_id.decode(), "uid": int(avatar["roleid"]), "name": avatar.get("name", ""), "roleID": self.session.characters.role,
+                "camp": self.session.trove.camp if self.game is self.session.trove else 2, "guildId": "", "guildBriefName": "",
                 "score": float(self.kills), "killNum": self.kills, "deadNum": self.deaths,
-                "assistNum": 0, "plaqueID": 0, "talentNum": 1, "roleDressID": 0, "stickersData": {}, "skinColor": {},
-                "reliquaryDressID": 0, **more}
+                "assistNum": 0, "likeDict": {}, "plaqueID": 0, "talentNum": 1, "roleDressID": 0, "stickersData": {}, "skinColor": {},
+                "reliquaryDressID": 0,
+                # Without these the pages with the teams of Shifting Gates stay empty (TroveScorePopResProxy.setTeamInfo)
+                **({"inSpace": True, "level": avatar.get("teamLevel", 1)} if self.game is self.session.trove else {}), **more}
 
     def dealt(self, enemy, damage):
         """The player has hurt an enemy."""
@@ -908,16 +1238,29 @@ class Strikes:
             self.lost()
             return
         self.done = True
+        if self.pack_target:
+            session.hunt.victory(self.pack_target)
+            self.pack_target = None
         for enemy in session.enemies.alive():
             session.damage(enemy.eid, {}, session.monsters[enemy.eid])
         if self.course:
             self.play(self.course["music"], "play_strike2_section_12")
         session.set_props(self.data, {"isFinish": 1})
+        solo_route = self.gameplay in bulwark.PRACTICE or rules(self.gameplay).get("gameplayType") in missions.SOLO_ROUTES
+        taught = {}
+        if self.tutorial_team:
+            import mentor
+            taught = mentor.tutorial([one for one in team if one in self.tutorial_team], rules(self.gameplay))
         for one in team:
-            one.found = one.reward()
+            if one in taught:
+                one.mentor_reward = one.session.mentor.taught(taught[one], rules(self.gameplay))
+            if not solo_route:
+                one.found = one.reward()
             if one.legendary:
                 one.legend_won(seconds)
-        self.treasure()
+        # The solo courses have no event-specific settlement. Do not invent a strike chest.
+        if not solo_route:
+            self.treasure()
         for one in team:
             one.succeed(seconds)
         self.course, self.events = None, []
@@ -927,16 +1270,20 @@ class Strikes:
         session, team = self.session, self.lead.team
         self.done = True
         session.entity_call("Dungeon.Succeed", self.result(seconds), eid=session.avatar_id)
+        if self.gameplay in bulwark.PRACTICE:
+            self.ended()
+            return
         session.bounties.won(rules(self.gameplay))
-        session.handbook.receive(self.found)
-        facts = session.cordon.facts if self.cordon else {"troveRanking": 1} if self.game is session.trove else {}
+        if self.found:
+            session.handbook.receive(self.found)
+        facts = session.cordon.facts if self.cordon else {"troveRanking": session.trove.place} if self.game is session.trove else {}
         session.season.won(self.gameplay, seconds, selfDeadNum=self.deaths, allDeadNum=sum(one.deaths for one in team), mvp=int(self.best() is self), **facts)
         session.quests.won_strike(self.gameplay)
         self.ended()
 
     def best(self):
         """The strikes of the player who has done most in it. That kills decide, and then the damage, is ours."""
-        return max(self.lead.team, key=lambda one: (one.kills, sum(one.counts[kind] for kind in {*combat.DEALT})))
+        return max((one for one in self.players() if self.game is not self.session.trove or one.session.trove.camp == self.session.trove.camp), key=lambda one: (one.kills, sum(one.counts[kind] for kind in {*combat.DEALT})))
 
     def lost(self):
         """He has died once too often in the Legendary Campaign, or his score in Operation Cordon is too low. The result has the way out,
@@ -956,8 +1303,11 @@ class Strikes:
     def result(self, seconds, won=True):
         """What the screen after a strike shows: the numbers of the player, and the best that he has ever had here."""
         session, avatar, gameplay = self.session, self.session.avatar, str(self.gameplay)
+        practice = self.gameplay in bulwark.PRACTICE
+        if practice:
+            avatar = {}  # show this run's numbers without changing the player's records
         done, best = avatar.setdefault("finished", {}), avatar.setdefault("records", {}).setdefault(gameplay, {})
-        if won:
+        if won and not practice:
             done[gameplay] = done.get(gameplay, 0) + 1
             session.set_attr(session.avatar_id, ["Gameplay_finishGameplays", self.gameplay], done[gameplay], gate.PROP_INT)
         counts = {kind: float(n) for kind, n in self.counts.items()}
@@ -967,12 +1317,18 @@ class Strikes:
             best["totalTime"] = seconds
             # Keep the character out of recordResultData, which holds only numbers.
             avatar.setdefault("recordRoles", {})[gameplay] = session.characters.role
-        gate.DB.save()
+            if len(self.lead.team) > 1:
+                avatar.setdefault("recordTeams", {})[gameplay] = {
+                    str(one.session.avatar["roleid"]): one.session.characters.role for one in self.lead.team}
+            else:
+                avatar.get("recordTeams", {}).pop(gameplay, None)
+        if not practice:
+            gate.DB.save()
         wait = 5.0 if self.game and not self.game.box else LEAVE - 120.0  # until the page with the result comes by itself: time for the chest
         return {"isSucceed": won, "mvp": self.best().session.avatar_id.decode(), "gameplayID": self.gameplay, "logicEndTime": time.time(),
                 "totalTime": seconds, "leaveTime": LEAVE, "delayResultUI": wait, "hightRewrad": self.better, "taskFlag": False,
                 "recordResultData": {int(kind) if kind.isdigit() else kind: n for kind, n in best.items()},
-                "avatarInfo": {one.session.avatar_id.decode(): one.numbers() for one in self.lead.team},
+                "avatarInfo": {one.session.avatar_id.decode(): one.numbers() for one in self.players()},
                 **(self.game.more() if self.game is session.trove else {})}
 
     def numbers(self):
@@ -981,7 +1337,7 @@ class Strikes:
         counts = {kind: float(n) for kind, n in self.counts.items()}
         sums = {kind: sum(n for part, n in counts.items() if part // 1000 == kind) for kind in (1, 2, 3)}
         equips = session.characters.equips[session.characters.role].values()
-        return {**counts, **self.player(isRobot=False, weapons={uid: session.weapons[uid] for uid in equips if uid in session.weapons}, bondData={},
+        return {**counts, **({"trovePlayerKill": session.trove.beaten} if self.game is session.trove else {}), **self.player(isRobot=False, weapons={uid: session.weapons[uid] for uid in equips if uid in session.weapons}, bondData={},
                              roleSettleEmoteSlots=session.wardrobe.result_emotes(session.characters.role),
                              curRankTitle={}, showDynamic=0, haloEffectLevel=0, signFlag=0, rolePrimeLevel=0,
                              roleAwokeFlag=0, entryTypeDict=sums)}
@@ -1181,6 +1537,11 @@ class Strikes:
     def use(self, eid):
         """The player has used something. Says whether it was a thing of the strike."""
         lead = self.lead
+        arsenal = self.session.others.pvp.arsenal
+        if arsenal and arsenal.take(self.session, eid):
+            return True
+        if lead.game is lead.session.prey and lead.game.use(eid, self.session):
+            return True
         name = next((name for name, thing in {**lead.things, **self.things}.items() if thing == eid), None)
         if name in lead.orbs and not self.carried:
             if not any(one.carried == name for one in lead.team):
@@ -1306,14 +1667,154 @@ class Strikes:
             return self.near(when) or self.passed_by(now)
         return self.dead(when)
 
+    def solo_choices(self, gameplay):
+        """Resolve a playlist before using the solo transfer. Keep the menu's daily rotation."""
+        rule = rules(gameplay)
+        if rule.get("gamePlayListRotate"):
+            today = self.today or rotation(rewards.today())
+            selected = today.get(gameplay)
+            entries = [selected] if selected else []
+        else:
+            entries = rule.get("gamePlayList") or []
+        return [one for one in entries if self.known(one)]
+
+    def launch(self):
+        """Consume a local request once, after arriving in Haven. Keep normal activity locks."""
+        import duels
+        import fishing
+        import frontlines
+        import hardprey
+        import publicevents
+        gameplay, self.requested = self.requested, None
+        selection, self.selection = self.selection, None
+        is_cordon = rules(gameplay).get("gameplayType") == cordon.TYPE
+        fixed = selection == 1 and game(gameplay) == "prey" and bool(hardprey.schedule(gameplay))
+        if (selection and gameplay not in (fishing.ACTIVITY, duels.GAMEPLAY) and not is_cordon and not fixed
+                and not (self.session.race.known(gameplay) and selection in self.session.race.tracks(gameplay))):
+            self.session.log(f"activity {gameplay}: unavailable selection {selection}")
+            return
+        # Arena queues and the Iron final can have several maps. Accept a stage number
+        # only when its parent activity names that map, and check the parent's locks.
+        stage = None
+        if not rules(gameplay):
+            for key, rule in combat.table("ActivityRuleData").items():
+                if rule.get("gameplayType") in missions.STAGE_EVENTS and gameplay in missions.maps(rule):
+                    stage, gameplay = gameplay, int(key)
+                    break
+        if self.plan or self.gameplay or self.session.crew.host or self.session.conditions.locks.why(gameplay):
+            self.session.log(f"activity {gameplay}: busy or locked")
+            return
+        if gameplay == duels.GAMEPLAY and rules(gameplay).get("gameplayType") == 28:
+            if selection == 1:
+                import cardmatch
+                if not cardmatch.available(self.session) or not cardmatch.begin(self.session.duels):
+                    self.session.log("Shadowshaper practice: locked, busy or missing a deck")
+                return
+            players = duels.opponents()
+            if selection is None:
+                selection = next((key for key, (pin, _, _) in players.items() if f"{pin}_1" == duels.TEACHER), None)
+            player = players.get(selection)
+            if (player and self.session.conditions.unlocked(rules(gameplay)["conditionID"])
+                    and self.session.duels.saved["level"] >= player[1] and not self.session.duels.game):
+                self.session.enter_space(*player[2])
+            else:
+                self.session.log(f"activity {gameplay}: opponent unavailable or locked")
+            return
+        if gameplay == fishing.ACTIVITY and rules(gameplay).get("gameplayType") == 33:
+            landing = fishing.landings().get(selection or 1)
+            if landing and self.session.conditions.unlocked(landing[1]["unlockCondition"]):
+                space, marker = landing
+                self.session.enter_space(space, list(marker["Position"]), 0.0)
+            else:
+                self.session.log(f"activity {gameplay}: pond unavailable or locked")
+            return
+        # Some opening fights have no ActivityRuleData row. They still have an area and a chapter lock.
+        opening = next(frontlines.openings(gameplay), None) if rules(gameplay).get("gameplayType") in (None, 36) else None
+        if opening:
+            if self.session.conditions.unlocked(frontlines.UNLOCKED):
+                self.session.frontlines.opening = opening[1]
+                self.session.enter_space(opening[1][0], list(frontlines.event(gameplay)["position"]), 0.0)
+            else:
+                self.session.log(f"activity {gameplay}: Front Lines locked")
+            return
+        if rules(gameplay).get("gameplayType") == publicevents.TYPE:
+            row = publicevents.destination(gameplay)
+            if row and self.session.conditions.unlocked(publicevents.UNLOCKED):
+                self.session.enter_space(row["bubbleID"], list(row["pos"]), 0.0)
+            else:
+                self.session.log(f"activity {gameplay}: public event unavailable or locked")
+            return
+        if stage is None and not rules(gameplay):
+            if gameplay == training.SPACE:
+                if missions.read(training.scripts()):
+                    self.session.training.enter()
+                return
+            if gameplay in missions.PRACTICE:
+                if route := missions.practice(gameplay):
+                    self.session.next_practice = gameplay
+                    self.session.enter_dungeon(gameplay, next(step["back"] for step in route if "back" in step))
+                else:
+                    self.session.log(f"practice {gameplay}: missing character course")
+                return
+            if gameplay in bootcamp.dungeons():
+                lesson = bootcamp.lessons().get(gameplay)
+                conditions = self.session.conditions
+                if lesson and (not conditions.locks.on or not lesson.get("unlockCond") or conditions.unlocked(lesson["unlockCond"])):
+                    bootcamp.begin(self.session, gameplay)
+                else:
+                    self.session.log(f"lesson {gameplay}: unavailable or locked")
+                return
+        if rules(gameplay).get("gamePlayList") or rules(gameplay).get("gamePlayListRotate"):
+            choices = [one for one in self.solo_choices(gameplay) if not self.session.conditions.locks.why(one)]
+            if not choices:
+                self.session.log(f"activity {gameplay}: no unlocked local playlist entry")
+                return
+            gameplay = random.choice(choices)
+        if rules(gameplay).get("gameplayType") in missions.EVENTS:
+            dungeon = next((d for d in event_maps(gameplay) if stage is None or d == stage), None)
+            if dungeon:
+                self.session.enter_dungeon(dungeon)
+            else:
+                self.session.log(f"activity {gameplay}: no practice course")
+            return
+        if rules(gameplay).get("gameplayType") in missions.KINDS:
+            dungeon = solo_mission(gameplay)
+            if dungeon:
+                self.session.enter_dungeon(dungeon)
+            else:
+                self.session.log(f"activity {gameplay}: no standalone mission")
+            return
+        if self.session.race.known(gameplay):
+            self.plan = self.session.race.search(gameplay, selection)
+        elif self.session.nine.known(gameplay):
+            self.plan = self.climb(gameplay, False)
+        elif self.known(gameplay):
+            if is_cordon:
+                if not self.session.cordon.solo(gameplay, selection):
+                    self.session.log(f"activity {gameplay}: unavailable Cordon stage")
+                    return
+                self.voting = False
+            self.plan = self.start(gameplay, fixed_prey=fixed)
+        else:
+            self.session.log(f"activity {gameplay}: no local course")
+            return
+        self.until = time.monotonic() + 2.0
+
     def tick(self, now):
         """Ten times a second."""
+        self.fireteam.tick(now)
+        if self.fresh:
+            self.back()
+        if self.requested and self.session.arrived and self.session.settled and self.session.spaceno == HAVEN and not self.session.dungeon:
+            self.launch()
         if self.plan and now >= self.until:
             self.until = now + next(self.plan, math.inf)
         if not self.level or not self.session.arrived or self.session.position is None:
             return
         if self.cordon:
             self.session.cordon.tick(now)
+        self.ironbar.tick(now)
+        self.session.banner.tick(now)
         if self.boss:
             self.boss.tick(now)
         for event in self.events[:]:
@@ -1336,27 +1837,34 @@ class Strikes:
             self.next()
 
 
-class Handlers:
+class Handlers(fireteams.Handlers, commend.Handlers):
     """The client's calls about activities, for GateSession."""
     def cs_Gameplay__GetMatchHealth(self, eid, gameplay, *rest):
         """The player has chosen an activity: how many others want to play it?"""
         self.entity_call("Gameplay.GetMatchHealthCB", gameplay, ENOUGH, eid=self.avatar_id)
 
-    def cs_Gameplay__SetGamePlay(self, eid, gameplay, *rest):
-        self.strikes.match(gameplay)
+    def cs_Gameplay__SetGamePlay(self, eid, gameplay, look=None, *rest):
+        """look: MATCHING, he looks for more players. False: START, he goes with those he has (team_match of GameplayComponent.StartMatch). Where the page
+        has just one button there is nothing."""
+        self.strikes.match(gameplay, look is None or bool(look))
 
     cs_Gameplay__SetGamePlayWithRecruitment = cs_Gameplay__SetGamePlay
+
+    def cs_MovingWallResult(self, eid, out, *rest):
+        """Whether he got out of the small room of M11 (lethe.Room)."""
+        if self.acts.room:
+            self.acts.room.result(out)
 
     def cs_CrotaQTEStart(self, eid, *rest):
         """The screen of the clash with Crota is open (crota.Duel)."""
 
     def cs_CrotaQTESuccess(self, eid, *rest):
-        if self.acts.duel:
-            self.acts.duel.win()
+        if duel := self.crew.lead.acts.duel:
+            duel.win(self)
 
     def cs_CrotaQTEFail(self, eid, *rest):
-        if self.acts.duel:
-            self.acts.duel.lose()
+        if duel := self.crew.lead.acts.duel:
+            duel.lose(self)
 
     def cs_Match__CancelMatch(self, eid, *rest):
         self.strikes.match(0)
@@ -1373,22 +1881,32 @@ class Handlers:
 
     def cs_Match__SyncMatchLoadingProgress(self, eid, percent, *rest):
         """The loading screen shows how far everybody is."""
-        self.race.loaded = percent
+        self.race.loaded = self.strikes.percent = percent
         for one in self.crew.others():
             one.entity_call("Match.SyncMatchLoadingProgress", {self.avatar_id.decode(): percent}, eid=one.avatar_id)
         self.entity_call("Match.SyncMatchLoadingProgress", {
             self.avatar_id.decode(): percent, **{eid.decode(): 100 for eid in self.race.racers if eid != self.avatar_id}}, eid=self.avatar_id)
 
-    def cs_Dungeon__OnPlayerExitDungeon(self, eid, *rest):
+    def cs_Dungeon__OnPlayerExitDungeon(self, eid, how=0, *rest):
+        if how == fireteams.OWN and self.strikes.fireteam.together():  # "leave the activity and the fireteam"
+            self.strikes.fireteam.quit(fireteams.ALONE)
+        self.walk_out()
+
+    def walk_out(self):
+        if self.crew.goes_on():
+            self.crew.door = True
+            return
         self.go_out() if self.mission and not self.strikes.gameplay else self.strikes.exit()
 
-    def cs_Gameplay__TryPlayAgain(self, eid, *rest):
-        """CHALLENGE AGAIN on the result. The live server asked the others of the fireteam first."""
-        self.strikes.again()
+    def cs_Gameplay__TryPlayAgain(self, eid, match=False, *rest):
+        """CHALLENGE AGAIN on the result. The others of the fireteam are asked first (fireteams.py)."""
+        self.strikes.again(match)
 
     def cs_Gameplay__TryExitDungeon(self, eid, again, *rest):
-        """The door on the right of the screen: CHALLENGE AGAIN or CONFIRM."""
-        if self.mission and not self.strikes.gameplay:
-            self.enter_dungeon(self.mission) if again else self.go_out()
+        """The door on the right of the screen: CHALLENGE AGAIN, CONFIRM, or the leader leaves with all (fireteams.py)."""
+        if not again:
+            self.strikes.fireteam.ask_leave()
+        elif self.mission and not self.strikes.gameplay:
+            self.enter_dungeon(self.mission)
         else:
-            self.strikes.again() if again else self.strikes.exit()
+            self.strikes.again(door=True)

@@ -2,7 +2,7 @@
 
 Role_roleData has it for each character: dresses {slot: item}, four saved outfits (dressSuit1 to 4) and which of them he wears
 (dressSuitIndex), and his emotes {place: item}. Dress_dressData is what one sees: that of the character who the player is now. The Sparrow
-is one of the slots, but it has rules of its own (sparrow.py). Saved in avatar["looks"]: {role: {"dresses", "outfits", "outfit", "emotes", "greeting"}}."""
+is one of the slots, but it has rules of its own (sparrow.py). Saved in avatar["looks"]: {role: {"dresses", "outfits", "outfit", "emotes", "greeting", "own"}}; own is of emotes.py."""
 import combat
 import gate
 import rewards
@@ -114,6 +114,7 @@ class Wardrobe:
                 whole = False
                 continue
             item = item or plain(role)[slot]
+            old = self.dresses[role].get(slot) or plain(role)[slot]
             changed |= item != (self.dresses[role].get(slot) or 0)
             if slot == VEHICLE:
                 self.session.sparrow.choose(item, role)
@@ -121,6 +122,8 @@ class Wardrobe:
             else:
                 self.dresses[role][slot] = self.saved(role).setdefault("dresses", {})[slot] = item
                 self.tell(role, "dresses", slot, value=item)
+            if old != item and slot in (DRESS, GHOST):
+                self.session.handbook.diaries.happened("SwitchDress", 1, dict(roleID=role, dressSlot=slot, oldDress=old))
         outfit = outfit if whole else NONE
         if self.worn(role) != outfit and (changed or outfit != NONE):
             self.saved(role)["outfit"] = outfit
@@ -235,7 +238,7 @@ class Handlers:
         self.wardrobe.seen("seenItems", rewards.entry("ItemData", item).get("bitSetIndex"))
 
     def cs_Dress__ChangeDressSuitRedDotState(self, eid, suit, *rest):
-        self.wardrobe.seen("seenSuits", suit if str(suit).isdigit() else None)
+        self.wardrobe.seen("seenSuits", suit if type(suit) is int and 0 <= suit < 1 << 16 else None)  # the client makes a row of bits as long as this
 
     # One thing at a time (CharacterExteriorMainNewUI.RequestChange…). The screen is locked until the answer comes
     def cs_Dress__PutOnRoleDress(self, eid, item, role, *rest):

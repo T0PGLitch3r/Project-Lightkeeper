@@ -24,6 +24,7 @@ import time
 import anomaly
 import archive
 import artifacts
+import blessing
 import bulwark
 import combat
 import emanare
@@ -31,6 +32,7 @@ import enchant
 import gate
 import legacy
 import leviathan
+import missions
 import osiris
 import playercard
 import reputation
@@ -112,6 +114,18 @@ def team_levels():
     return {int(level): data for level, data in gate.game_table("RoleTeamLevelData").items()}
 
 
+@functools.lru_cache(None)
+def free_milestones():
+    """Free team-level rewards with a one-time lifetime control, in level order."""
+    found = {}
+    details = gate.game_table("RewardDetail")
+    for level in sorted(team_levels()):
+        name = f"Teamlevel_Normal_{level}"
+        if name in details and (control := limit(name)) and control[1:] == (1, 0):
+            found[level] = name, str(control[0])
+    return found
+
+
 def reward_level(level, stage=1):
     """That of a team level: 1 to 8, and from team level 81 on those of the season's stages, 101 to 110 (RewardLevelCfg)."""
     found = [int(rank) for rank, data in gate.game_table("RewardLevelCfg").items()
@@ -144,11 +158,14 @@ def lumia(gameplay, reward, times=1.0):
     return {reward: collections.Counter({(LEAF, None): int(number * times + 0.5)})} if number and reward else {}
 
 
+LIVE = {450: 10}  # RewardControlData -> what live allowed where that was not the number of the table: golden chests of public events (docs/publicevents.md)
+
+
 def limit(reward):
     """(controlId, how often, RewardRefreshType) of a reward; None if a player can always have it."""
     for control, rewards in gate.game_table("RewardControlData").items():
         if reward in rewards:
-            return int(control), rewards[reward]["limit"], rewards[reward]["refreshType"]
+            return int(control), LIVE.get(int(control), rewards[reward]["limit"]), rewards[reward]["refreshType"]
 
 
 def today():
@@ -206,6 +223,13 @@ def unpacked(things, rank):
     return found
 
 
+def picked(index, number, choices):
+    """What a player takes where he has the choice ({key: how many}), without what he takes none of; None if that is not so many in all, or not among the choices."""
+    index = {str(key): times for key, times in (index or {}).items()}
+    if type(number) is int and number > 0 and all(type(times) is int and times >= 0 for times in index.values()) and sum(index.values()) == number and {*index} <= {*choices}:
+        return {key: times for key, times in index.items() if times}
+
+
 def decrypted(item, gear, number, chosen={}, had=()):
     """What so many engrams hold: {(item, gear level): how many}. chosen: {key in RewardDrop: how many}, where the player has the choice.
     "Has a higher chance of granting an unacquired weapon": twice the chance, if he has not had it (had), is our guess."""
@@ -218,8 +242,8 @@ def decrypted(item, gear, number, chosen={}, had=()):
 
 def new_artifact(item, gear):
     """An artifact with as many attributes as its quality allows (ArtifactTools.GetAttrNumByQuality), from the ones
-    of its slot. Their size depends on the gear level."""
-    data = next((a for a in gate.game_table("ArtifactModuleLaunchData").values() if a["itemID"] == item), None)
+    of its slot. Their size depends on the gear level. An item of a set (suitItemID) is such an artifact with one of the sets."""
+    data = next((a for a in gate.game_table("ArtifactModuleLaunchData").values() if item in (a["itemID"], a.get("suitItemID"))), None)
     if data is None:  # such as an artifact of the player's choice
         return None
     pool = list(entry("ArtifactAttrPoolLaunchData", data["attrPoolID"]).values())
@@ -229,7 +253,8 @@ def new_artifact(item, gear):
         value = round(random.gauss(size["mid"], size["std"]))
         attrs.setdefault(weighted(pool)["attributeID"], min(max(value, size["low"]), size["high"]))
     return {"id": data["id"], "exp": 0, "level": gear, "enExp": 0, "enLevel": 0, "isNew": True, "lockFlag": False,
-            "randAttr": attrs, "fixAttr": {}, "gotTime": int(time.time()), "suitID": 0}
+            "randAttr": attrs, "fixAttr": dict(attrs), "gotTime": int(time.time()),
+            "suitID": 0 if item == data["itemID"] else weighted(list(entry("ArtifactS5SuitData", data["slotID"]).values()))["suitID"]}
 
 
 def new_mod(item):
@@ -262,6 +287,9 @@ def item_of(saved, record):
         return record["id"]
     if saved == "weapons":
         return combat.table("WeaponData").get(record["weaponID"], {}).get("itemID")
+    if saved == "artifacts" and record.get("suitID"):
+        if suit := artifacts.module(record).get("suitItemID"):
+            return suit
     table = "ArtifactModuleLaunchData" if saved == "artifacts" else "WeaponModuleData"
     return next((data["itemID"] for data in gate.game_table(table).values() if data["id"] == record["id"]), None)
 
@@ -396,10 +424,14 @@ class Rewards:
         bags["bagCrystal"] = dict(avatar.get("engrams", {}))
         props = {"Currency_currencyData": wallet, "Backpack_latestItems": avatar.get("latestItems", []),
                  "TeamLevel_level": avatar.get("teamLevel", 1), "TeamLevel_exp": avatar.get("teamExp", 0),
+                 "TeamLevel_freeReward": list(self.pending_levels()),
                  "TeamLevel_openLevel": max(team_levels(), default=1), "Reward_rewardLevel": self.rank}
+        for artifact in avatar.get("artifacts", {}).values():  # the first ones did not say what they were found with (artifacts.refactor)
+            artifact["fixAttr"] = artifact.get("fixAttr") or dict(artifact["randAttr"])
         for saved, name, bag, _ in RECORDS.values():
             records = {**(weapons if saved == "weapons" else {}), **avatar.get(saved, {})}
-            props[name] = {uid: {k: numbers(v) if isinstance(v, dict) else v for k, v in record.items()}
+            # the client looks for the perks of resonancePerk by their names, which are texts: "395"
+            props[name] = {uid: {k: numbers(v) if isinstance(v, dict) and k != "resonancePerk" else v for k, v in record.items()}
                                          for uid, record in records.items()}
             bags[bag] = dict.fromkeys(records, 1)
         for uid, weapon in props["Backpack_weaponData"].items():
@@ -439,6 +471,7 @@ class Rewards:
         """He has got the reward of an activity, from this chest: that, what its cost is worth, and proficiency of his character. The screen at
         the end lists it all. more: other rewards from the same chest."""
         session, price = self.session, cost(gameplay)
+        session.hunt.chest()
         if price:
             session.characters.practise(price)
             session.entity_call("Dungeon.GameplayAddProficiency", price, 0, eid=session.avatar_id)
@@ -477,7 +510,9 @@ class Rewards:
                     picks = [self.add_record(WEAPON, weapon, gear or 1, entry("ItemData", item).get("perk")) for _ in range(number)]
                     shown[RECORDS[WEAPON][3]] += filter(None, picks)
                 elif bag == STONE:
-                    shown[BAG_OTHER][item] += len([*filter(None, [self.add_record(bag, item, gear) for _ in range(number)])])
+                    added = sum(bool(self.add_record(bag, item, gear)) for _ in range(number))
+                    shown[BAG_OTHER][item] += added
+                    blessing.count(session, "ReceiveItem", added, itemType=entry("ItemData", item).get("itemType"))
                 elif bag in RECORDS:
                     shown[RECORDS[bag][3]] += filter(None, [self.add_record(bag, item, gear) for _ in range(number)])
                 elif cls == TEAM_XP:
@@ -496,7 +531,9 @@ class Rewards:
                     session.bounties.learn(number)
                     shown[BAG_OTHER][item] += number
                 elif cls == reputation.CLASS:
-                    shown[BAG_OTHER][item] += session.reputation.learn(item, number)
+                    earned = session.reputation.learn(item, number)
+                    shown[BAG_OTHER][item] += earned
+                    session.season.events.happened("ReceiveItem", {"itemType": entry("ItemData", item).get("itemType")}, earned)
                 elif cls == DUEL_XP:
                     session.duels.learn(number)
                     shown[BAG_OTHER][item] += number
@@ -543,6 +580,14 @@ class Rewards:
                 session.entity_call("Item.OnReceiveItems", got, eid=session.avatar_id)
         return got
 
+    def used_up(self, reward):
+        """Whether the player has had a reward as often as he can. Does not count it."""
+        control, most, refresh = limit(reward) or (None, 0, None)
+        if kind := COUNTS.get(refresh):
+            self.new_day()
+            return self.counts(kind).get(str(control), (0,))[0] >= most
+        return False
+
     def allowed(self, reward):
         """Count a reward that has a limit; False when the player has had it too often."""
         control, most, refresh = limit(reward) or (None, 0, None)
@@ -553,6 +598,8 @@ class Rewards:
                 return False
             self.counts(kind)[str(control)] = [times, today()]
             self.session.set_attr(self.session.avatar_id, ["Reward_" + kind, control], times)
+            if kind == "lifeCounts":
+                self.session.season.events.happened("LimitRewardCount", {})
         return True
 
     def place(self, item, since):
@@ -592,6 +639,8 @@ class Rewards:
 
     def pay(self, item, number):
         """The player gives so many of something away. False if he does not have them."""
+        if number < 0:  # it would be given to him
+            return False
         cls, bag, _ = items().get(item, (None, None, 0))
         owned = self.session.avatar.setdefault("items", {})
         left = owned.get(str(item), 0) - number
@@ -629,17 +678,18 @@ class Rewards:
         {key in RewardDetail: how many}})."""
         if "equipLvInfo" in how:
             return self.decrypt(item, number, how)
-        reward, chosen = (entry("ItemData", item).get("clsParam") or {}).get("reward"), how.get("index", {})
+        reward, chosen = (entry("ItemData", item).get("clsParam") or {}).get("reward"), how.get("index")
         drops, found = entry("RewardDetail", reward), collections.Counter()
-        if number < 1 or not drops or chosen and not (sum(chosen.values()) == number and {str(i) for i in chosen} <= {*drops}):
+        picks = picked(chosen, number, drops) if chosen else {}
+        if number < 1 or not drops or picks is None:
             self.session.log(f"cannot open {number} x item {item}: {how}")
             return
         if not self.pay(item, number):
             return
-        for index, times in chosen.items():
-            drop = drops[str(index)]
+        for index, times in picks.items():
+            drop = drops[index]
             found[int(drop["dropID"]), drop.get("LV")] += int(drop["dropWeight"]) * times
-        for _ in range(0 if chosen else number):
+        for _ in range(0 if picks else number):
             found += roll(reward, self.rank)
         self.session.entity_call("Item.OnUseItem", {item: number}, True, eid=self.session.avatar_id)
         self.give(OpenChooseBoxItem=found)
@@ -649,10 +699,9 @@ class Rewards:
         data = entry("ItemData", item)
         cls = items().get(item, [None])[0]
         choice = cls in (CHOICE, DECRYPTION)
-        chosen = {str(key): times for key, times in (how.get("index") or {}).items()} if choice else {}
         picks, levels = entry("RewardDrop", (data.get("clsParam") or {}).get("dropId")), (how["equipLvInfo"] or {}).get(item, {})
-        if number < 1 or len(levels) != 1 or not picks or choice and (
-                min(chosen.values(), default=0) < 1 or sum(chosen.values()) != number or not {*chosen} <= {*picks} or
+        chosen = picked(how.get("index"), number, picks or {}) if choice else {}
+        if number < 1 or len(levels) != 1 or not picks or chosen is None or (
                 cls == DECRYPTION and any(picks[key]["itemID"] not in self.session.avatar.get("acquired", ()) for key in chosen)):
             self.session.log(f"cannot open {number} x engram {item}: {how}")
             return
@@ -709,7 +758,7 @@ class Rewards:
         mark = number * 1000 + level if number and level else number
         if mark is not None and mark not in looked:
             looked.append(mark)
-            gate.DB.save()
+            gate.DB.soon()
             self.looked(mark)
 
     def looked(self, mark):
@@ -767,6 +816,8 @@ class Rewards:
     def break_down(self, uids):
         """The player dismantles weapons and mods for what ItemData says (rewardID), and artifacts for dust."""
         session, rewards, exp = self.session, [], 0
+        uids = dict.fromkeys(uids)
+        receipts = collections.Counter()
         for bag, (saved, _, grids, _) in RECORDS.items():
             free = {WEAPON: session.weaponry.free, ARTIFACT: lambda uid: not session.artifacts.kept(uid), MOD: session.weaponry.unused,
                     GEM: session.emanare.unused, STONE: lambda uid: True}[bag]
@@ -775,8 +826,14 @@ class Rewards:
                 more, quality = worth(record) if bag == ARTIFACT else (0, GOLDEN)
                 exp += more
                 if quality == GOLDEN:
-                    rewards.append(entry("ItemData", item_of(saved, record)).get("rewardID"))
-        self.give(*filter(None, rewards), **({DUST_REWARD: dust(exp)} if exp else {}))
+                    reward = entry("ItemData", item_of(saved, record)).get("rewardID")
+                    rewards.append(reward)
+                    if bag == ARTIFACT and reward:
+                        receipts[reward] += 1
+        got = self.give(*filter(None, rewards), **({DUST_REWARD: dust(exp)} if exp else {}))
+        for reward, number in receipts.items():
+            if reward in got:
+                session.season.events.happened("ReceiveReward", {"rewardNo": reward}, number)
 
     def random_weapon(self, bundle):
         """Which weapon it is, and its gear level."""
@@ -817,7 +874,12 @@ class Rewards:
 
     def leave_ammo(self, rank, position):
         for ammo in entry("RewardDrop", AMMO_DROPS[rank]).values():
-            if random.random() < ammo.get("weight", 1.0):
+            chance = ammo.get("weight", 1.0)
+            if ammo["itemID"] == HEAVY_AMMO and self.session.trove.scarce_ammo():
+                chance *= 0.5  # Ammo Emissary: less from ordinary drops. The fraction is ours.
+            if ammo["itemID"] == HEAVY_AMMO:
+                chance *= self.session.crew.lead.banner.heavy()
+            if random.random() < chance:
                 self.lay(ammo["itemID"], position)
 
     def supply(self, position):
@@ -844,8 +906,11 @@ class Rewards:
         return item
 
     def pick_up(self, uid):
-        item = self.remove(uid)
-        if item == HEAVY_AMMO:
+        if item := self.remove(uid):
+            self.session.trove.took(uid)
+        if item == missions.BUNDLE and self.session.acts.materials and uid in self.session.acts.materials.drops:
+            self.session.acts.materials.pick(uid)
+        elif item == HEAVY_AMMO:
             self.session.more_ammo(3)
         elif item == legacy.ITEM:
             self.session.legacy.pick()
@@ -861,7 +926,7 @@ class Rewards:
     def put_on(self, uid, role):
         """The player takes another weapon into one of the two slots."""
         weapon = self.session.weapons.get(uid, {}).get("weaponID")
-        if weapon is None:
+        if weapon is None or self.session.others.pvp.arsenal:
             return
         if role in self.session.characters.equips:
             self.session.characters.equip(role, gate.weapon_slot(weapon), uid)
@@ -872,27 +937,37 @@ class Rewards:
             record = self.session.avatar.get(saved, {}).get(uid)
             if record and record["isNew"]:  # it tells us twice
                 record["isNew"] = type(record["isNew"])(0)
-                gate.DB.save()
+                gate.DB.soon()
                 self.session.set_attr(self.session.avatar_id, ["Backpack_" + name, uid, "isNew"], record["isNew"])
 
     def latest(self, thing):
         old = [i for i in self.session.avatar.get("latestItems", []) if i != thing]
         self.session.avatar["latestItems"] = old[1 - LATEST:] + [thing]
 
+    def pending_levels(self):
+        """The login list and GiveAllReward use the same saved lifetime counts."""
+        level = self.session.avatar.get("teamLevel", 1)
+        counts = self.session.avatar.get("rewardCounts", {}).get("lifeCounts", {})
+        return {n: reward for n, (reward, control) in free_milestones().items()
+                if n <= level and not counts.get(control, (0,))[0] and drops_at(reward, self.rank)}
+
     def team_xp(self, number):
         avatar = self.session.avatar
-        level, xp = avatar.get("teamLevel", 1), avatar.get("teamExp", 0) + number
+        before = avatar.get("teamLevel", 1)
+        level, xp = before, avatar.get("teamExp", 0) + number
         while level + 1 in team_levels() and xp >= team_levels()[level]["exp"]:
             level, xp = level + 1, xp - team_levels()[level]["exp"]
         if level + 1 not in team_levels():
             xp, more = 0, xp
             self.session.season.learn(more)
-        more = level > avatar.get("teamLevel", 1)
         avatar.update(teamLevel=level, teamExp=xp)
         avatar.setdefault("pub_info", {})["teamLevel"] = level  # for the character list
         self.session.set_props(self.session.avatar_id, {"TeamLevel_level": level, "TeamLevel_exp": xp,
                                                         "Reward_rewardLevel": self.rank})
-        if more:
+        if level > before:
+            for milestone in self.pending_levels():
+                if milestone > before:
+                    self.session.list_append(self.session.avatar_id, "TeamLevel_freeReward", milestone)
             self.session.set_props(self.session.avatar_id, self.session.combat.props())
             self.session.highs.tell()
             self.session.relics.measure()
@@ -902,6 +977,20 @@ class Rewards:
 
 
 class Handlers:
-    """The client's calls at a chest, for GateSession. The chest itself opens a moment later."""
+    """Reward claims and calls at a chest, for GateSession."""
+    def cs_Space__TakeDownloadReward(self, eid, *rest):
+        self.bonuses.download()
+
+    def cs_BlackMarketer__ReceiveAffectionLevelRewardList(self, eid, levels=(), *rest):
+        self.bonuses.ranks(levels)
+
+    def cs_TeamLevel__GiveAllReward(self, eid, *rest):
+        pending = self.rewards.pending_levels()
+        if pending:
+            with gate.DB.whole():
+                for index in reversed(range(len(pending))):
+                    self.list_pop(self.avatar_id, "TeamLevel_freeReward", index)
+                self.rewards.give(*pending.values())
+
     def cs_NeedUseSPB(self, eid, times=1, *rest):
         self.rewards.times[eid] = times
