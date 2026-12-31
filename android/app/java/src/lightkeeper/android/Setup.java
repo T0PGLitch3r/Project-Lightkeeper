@@ -20,6 +20,7 @@ final class Setup {
     private TextView title, text;
     private ProgressBar bar;
     private volatile boolean tapping = true;
+    private volatile boolean refused;  // this Android does not let the app touch its own screen
     private boolean over;
     private final Runnable look = new Runnable() { @Override public void run() { look(); } };
 
@@ -37,7 +38,8 @@ final class Setup {
                     hand.sendPointerSync(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0));
                     SystemClock.sleep(80);
                     hand.sendPointerSync(MotionEvent.obtain(t, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y, 0));
-                } catch (RuntimeException e) { Files.note(new java.io.File(files.state, "overlay.txt"), "tap: " + e); }  // the player does it then
+                } catch (SecurityException e) { refused = true; return; }
+                catch (RuntimeException e) { Files.note(new java.io.File(files.state, "overlay.txt"), "tap: " + e); }  // the player does it then
                 SystemClock.sleep(6000);
             }
         } }.start();
@@ -87,7 +89,7 @@ final class Setup {
         if (panel != null) {
             title.setText("Setting up: step " + Math.min(step, 4) + " of 4");
             text.setText((part.length > 2 ? part[2] : "Starting the game") + ". This happens once. Keep the app open." +
-                         (step == 1 && SystemClock.uptimeMillis() - begun > 60000 ? "\nIf the game says \"Tap anywhere to start\", tap the screen." : ""));
+                         (step == 1 && (refused || SystemClock.uptimeMillis() - begun > 60000) ? "\nWhen the game says \"Tap anywhere to start\", tap the screen." : ""));
             bar.setIndeterminate(step == 1);
             bar.setProgress(percent);
         }

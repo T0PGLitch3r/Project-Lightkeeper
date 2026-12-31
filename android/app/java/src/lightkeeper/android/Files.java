@@ -91,6 +91,10 @@ final class Files {
         if (!on) { here.delete(); there.delete(); return; }
         for (File f : new File[] { there, here }) { f.getParentFile().mkdirs(); try (FileWriter w = new FileWriter(f)) { w.write(version()); } }
     }
+    /** The game had not downloaded all of its places when the server's files were made: "how many of how many" of its level scripts, or "". */
+    String partial() { return fromPc() ? "" : read(new File(srv, "runtime/partial.txt"), 100).trim(); }
+    /** The files are from this phone, so they can be brought up to date from the game (fetch). */
+    boolean own() { return !fromPc() && packs(game).length > 0; }
     boolean taking() { return new File(state, "take").exists(); }
     String taken() { return read(new File(srv, "runtime/taking.txt"), 1000).trim(); }
 
@@ -359,17 +363,25 @@ final class Files {
         boolean unfinished = unfinished().exists(), packs = false;
         for (String n : list.keySet()) packs |= n.startsWith(PATCH + "/") && n.endsWith(".mpk");
         if (!packs && !(unfinished && packs(game).length > 0)) throw new Problem("The game has not downloaded its files yet. Start it once, let it download everything, and try again.");
-        long all = 0, most = 0;
+        if (!unfinished) {
+            long theirs = 0, ours = 0;
+            for (Map.Entry<String, Long> e : list.entrySet()) if (e.getKey().startsWith(PATCH + "/") && e.getKey().endsWith(".mpk")) theirs += e.getValue();
+            for (File f : packs(game)) ours += f.length();
+            if (theirs < ours) throw new Problem("The game itself has fewer files now (" + mb(theirs) + ") than Lightkeeper has already (" + mb(ours) + "). Let the game download everything first. Nothing was changed.");
+        }
+        long all = 0, most = 0, old = 0;
         List<String> todo = new ArrayList<>(), gone = new ArrayList<>();
         for (Map.Entry<String, Long> e : list.entrySet()) {
             File to = new File(game, e.getKey());
-            boolean here = to.exists() && to.length() == e.getValue();
-            if (!here) { todo.add(e.getKey()); all += e.getValue(); most = Math.max(most, e.getValue()); }
+            boolean index = !unfinished && e.getKey().startsWith(PATCH + "/") && !e.getKey().endsWith(".mpk");  // in an update these can differ without being of another size
+            boolean here = to.exists() && to.length() == e.getValue() && !index;
+            if (!here) { todo.add(e.getKey()); all += e.getValue(); old += to.length(); most = Math.max(most, e.getValue()); }
             else if (unfinished && move && e.getValue() >= BIG) gone.add(e.getKey());
         }
-        room(move ? Math.min(all, most + (200L << 20)) : all);
+        room(move ? Math.min(all, most + (200L << 20)) : Math.min(all, all - old + most));
         base.mkdirs();
         try (FileWriter w = new FileWriter(unfinished())) { w.write("1"); }
+        if (!unfinished) for (String n : todo) if (n.startsWith(PATCH + "/") && list.get(n) < BIG) new File(game, n).delete();  // so that they are not taken for new ones after an interruption
         long[] done = { 0 };
         for (String n : gone) drop(by, from, n);
         for (int at = 0; at < todo.size(); ) {  // the big ones one by one, the many small ones together

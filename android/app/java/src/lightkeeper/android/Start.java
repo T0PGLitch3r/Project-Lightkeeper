@@ -54,7 +54,7 @@ public final class Start extends Activity {
         main.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { next(); } });
         other = button(l, CARD, TEXT);
         other.setText("Choose the folder myself");
-        other.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { choose(FOLDER); } });
+        other.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (missing != null) choose(FOLDER); else automatic(); } });
         log = button(l, CARD, TEXT);
         log.setText("Send the log");
         log.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { share(); } });
@@ -208,7 +208,8 @@ public final class Start extends Activity {
                 (there ? "1. " : "2. ") + "Switch on Wi-Fi. In the phone's settings, switch on the developer options (tap the build number 7 times), and in them Wireless debugging.\n\n" +
                 (there ? "2. " : "3. ") + "In Shizuku, tap Pairing. In Wireless debugging, tap \"Pair device with pairing code\", and type that code into Shizuku's notification.\n\n" +
                 (there ? "3. " : "4. ") + "In Shizuku, tap Start. Then come back here and press the button again.\n\nIt is only needed this once. You can switch Wireless debugging off afterwards.")
-            .setNegativeButton("Cancel", null).setPositiveButton(there ? "Open Shizuku" : "Get Shizuku", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
+            .setNegativeButton("Cancel", null).setNeutralButton("Choose the folder myself", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { choose(FOLDER); } })
+            .setPositiveButton(there ? "Open Shizuku" : "Get Shizuku", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
                 Intent i = there ? getPackageManager().getLaunchIntentForPackage(Helper.APP) : null;
                 if (i != null) startActivity(i); else look("https://shizuku.rikka.app/download/");
             } }).show();
@@ -283,8 +284,13 @@ public final class Start extends Activity {
             ready = problem == null;
             boolean first = ready && files.untaken();
             show(ready ? t : missing != null ? "Add your game" : "Not ready yet", !ready ? problem : again != null ? again : s, first ? "Set up" : ready ? "Play" : missing == null ? "Check again" : missing.app ? "Choose the game's APK" : "Get the files automatically", -2);
+            String[] part = ready && !first ? files.partial().split(" ") : new String[0];
+            if (part.length == 2) text.append("\n\nYour game has only downloaded a part of itself so far (" + part[0] + " of " + part[1] + " level files), so many places are missing. To add them: open Destiny: Rising, " +
+                "go to its Download Center and download everything. Then press \"Update the game's files\" here.");
             again = null;
-            if (missing != null && !missing.app) other.setVisibility(View.VISIBLE);
+            boolean update = ready && files.own();
+            other.setText(update ? "Update the game's files" : "Choose the folder myself");
+            if (update || missing != null && !missing.app) other.setVisibility(View.VISIBLE);
         } });
     }
 

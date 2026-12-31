@@ -299,7 +299,8 @@ def read(name):
 
 class Taking:
     def __init__(self):
-        self.session = self.loop = self.job = None
+        self.session = self.job = None
+        self.partial = ""  # "how many level scripts, of how many", if many are missing
 
     def login(self, session):
         """In the place of gate.GateSession.login_reply. After a lost connection the client comes again: the work goes on with the new one."""
@@ -364,20 +365,22 @@ class Taking:
         say("done")
 
     def check(self, wanted, end):
-        """A newer game may lack a few of them; many missing ones mean that something is wrong."""
+        """A newer game may lack a few of them; many missing tables mean that something is wrong. Level scripts are another thing: the game downloads
+        most places only later (its Download Center), and the server does without those that are not there. partial.txt says so, for Files.java."""
         for kind, name, why in end["bad"]:
             if name in wanted.get(kind, ()):  # the others are only named by the client: most numbers of quests have no script
                 print("take: without", kind, name, why, flush=True)
-        for kind, least in (("table", 0.93), ("level", 0.85)):
-            missing = sum(1 for k, name, _ in end["bad"] if k == kind and name in wanted[kind])
-            if missing > (1 - least) * len(wanted[kind]):
-                raise Failed(f"{missing} of {len(wanted[kind])} {kind}s could not be read. The copy of the game may not be complete")
+        missing = {kind: sum(1 for k, name, _ in end["bad"] if k == kind and name in wanted[kind]) for kind in ("table", "level")}
+        if missing["table"] > 0.07 * len(wanted["table"]):
+            raise Failed(f"{missing['table']} of {len(wanted['table'])} tables could not be read. The copy of the game may not be complete")
+        self.partial = f"{len(wanted['level']) - missing['level']} {len(wanted['level'])}" if missing["level"] > 0.15 * len(wanted["level"]) else ""
         lost = [name for name in wanted["must"] if not os.path.exists(os.path.join(FRESH, "tables", name + ".json"))]
         if lost:
             raise Failed(f"{lost[0]} could not be read. The copy of the game may not be complete")
 
     def use(self):
         """All of it is there: it takes the place of what the server has."""
+        os.makedirs(os.path.join(FRESH, "levels"), exist_ok=True)
         for name in ("tables", "levels", "opmap.json", "rpc_names.json"):
             to, old = os.path.join(RUNTIME, name), os.path.join(RUNTIME, name + ".old")
             shutil.rmtree(old, ignore_errors=True)
@@ -386,6 +389,8 @@ class Taking:
             os.replace(os.path.join(FRESH, name), to)
             shutil.rmtree(old, ignore_errors=True)
         shutil.rmtree(FRESH, ignore_errors=True)
+        with open(os.path.join(RUNTIME, "partial.txt"), "w", encoding="utf-8") as f:
+            f.write(self.partial)
         with open(os.path.join(RUNTIME, "take"), encoding="utf-8") as f, open(os.path.join(RUNTIME, "taken.txt"), "w", encoding="utf-8") as o:
             o.write(f.read())  # whose files they are, last (Files.java)
 

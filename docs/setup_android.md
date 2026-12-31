@@ -6,7 +6,7 @@ It has no game files in it. This is a first test version: it was made on a Pixel
 ## What you need
 
 - A phone with a 64-bit ARM processor and **Android 11 or newer**, with about **3 GB** of free space besides the game (about 23 GB if you copy its files instead of moving them)
-- **Your own copy of Destiny: Rising**, with everything downloaded in the game: its folder `com.netease.g108na`, and its APK. If the game is still installed on the phone, you do not need the APK
+- **Your own copy of Destiny: Rising**, with everything downloaded in the game (at first it only has a part of itself: open its *Download Center* and download all): its folder `com.netease.g108na`, and its APK. If the game is still installed on the phone, you do not need the APK
 
 There are no game files in Lightkeeper, and nobody else's copy should be used.
 
@@ -46,6 +46,7 @@ internal storage by USB. It is about 20 GB. Then the app needs no setting up. **
 ## If something goes wrong
 
 - **A file is missing or too small:** the copy was interrupted. Do it again: it goes on where it stopped.
+- **"Your game has only downloaded a part of itself":** you can play, but many places are missing. Download everything in the game's Download Center, then press **Update the game's files** and **Set up** once more.
 - **Setting up did not work:** try it again and keep the app open. If it goes on like that, press **Send the log**.
 - **The game closes by itself:** open the app again and press **Send the log**. Close other big apps first, switch off *Whole map always loaded*, and press
   *All graphics back to Auto* at the end of **Settings**. That works without starting the game.
