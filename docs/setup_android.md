@@ -5,7 +5,7 @@ It has no game files in it. This is a first test version: it was made on a Pixel
 
 ## What you need
 
-- A phone with a 64-bit ARM processor and **Android 11 or newer**, with about **3 GB** of free space besides the game (about 23 GB more if you copy the game's folder instead of moving it)
+- A phone with a 64-bit ARM processor and **Android 11 or newer**, with about **3 GB** of free space besides the game (about 23 GB if you copy its files instead of moving them)
 - **Your own copy of Destiny: Rising**, with everything downloaded in the game: its folder `com.netease.g108na`, and its APK. If the game is still installed on the phone, you do not need the APK
 
 There are no game files in Lightkeeper, and nobody else's copy should be used.
@@ -13,9 +13,16 @@ There are no game files in Lightkeeper, and nobody else's copy should be used.
 ## Without a PC
 
 1. Install **`Lightkeeper.apk`** from the [releases page](../../../releases), open it, and allow what it asks for.
-2. Press **Choose the game's folder** and choose your folder `com.netease.g108na`. The game keeps it in `Android/data`. Android does not let other apps look in there, so
-   first move or copy it to a place like `Download`, with a file manager that can.
-   *Move* is done at once and needs no more space; *Copy* takes a while and about 20 GB.
+2. Press **Get the files automatically**. The game keeps its files in `Android/data/com.netease.g108na`, which Android has locked for every app since version 11. The free app
+   [Shizuku](https://shizuku.rikka.app/) can open it, without a PC and without root, and Lightkeeper asks it to. If you do not have it yet, the app says what to do:
+   1. Install Shizuku. Switch on Wi-Fi, the phone's *developer options* (tap the build number seven times), and in them *Wireless debugging*.
+   2. In Shizuku, tap *Pairing*. In *Wireless debugging*, tap *Pair device with pairing code*, and type the code into Shizuku's notification. Then tap *Start* in Shizuku.
+   3. Go back to Lightkeeper, press the button again, and allow it to use Shizuku.
+
+   *Copy* leaves the game as it is and needs about 20 GB. *Move* needs only about 3 GB, but deletes the files from the game itself, which has to download them again to be played
+   online. If it is interrupted, press the button once more: it goes on where it stopped. Shizuku is not needed afterwards, and *Wireless debugging* can be switched off again.
+
+   Without Shizuku: move the folder `com.netease.g108na` to a place like `Download` with a file manager that can, and press **Choose the folder myself**.
 3. If it asks for it, press **Choose the game's APK**. A file with several parts (`.xapk`, `.apks`) works too.
 4. Press **Set up**. The game starts once by itself, and Lightkeeper makes the offline server's files from it. That takes a few minutes; it closes by itself at the end.
 5. Press **Play**.
@@ -38,7 +45,7 @@ internal storage by USB. It is about 20 GB. Then the app needs no setting up. **
 
 ## If something goes wrong
 
-- **A file is missing or too small:** the copy was interrupted. Choose the folder again, with *Copy*: it goes on where it stopped.
+- **A file is missing or too small:** the copy was interrupted. Do it again: it goes on where it stopped.
 - **Setting up did not work:** try it again and keep the app open. If it goes on like that, press **Send the log**.
 - **The game closes by itself:** open the app again and press **Send the log**. Close other big apps first, switch off *Whole map always loaded*, and press
   *All graphics back to Auto* at the end of **Settings**. That works without starting the game.

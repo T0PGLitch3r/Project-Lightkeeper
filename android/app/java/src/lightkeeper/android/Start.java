@@ -53,8 +53,8 @@ public final class Start extends Activity {
         main = button(l, GOLD, BACK);
         main.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { next(); } });
         other = button(l, CARD, TEXT);
-        other.setText("Choose the game's APK");
-        other.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { choose(APP); } });
+        other.setText("Choose the folder myself");
+        other.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { choose(FOLDER); } });
         log = button(l, CARD, TEXT);
         log.setText("Send the log");
         log.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { share(); } });
@@ -153,7 +153,7 @@ public final class Start extends Activity {
             catch (ActivityNotFoundException e) { startActivity(new Intent("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION")); }
             return;
         }
-        if (ready) play(); else if (missing != null) choose(missing.app ? APP : FOLDER); else prepare();
+        if (ready) play(); else if (missing != null) { if (missing.app) choose(APP); else automatic(); } else prepare();
     }
 
     private void prepare() {
@@ -185,6 +185,44 @@ public final class Start extends Activity {
     }
 
     // ---- the game's own files, from this phone ----
+    private void look(String at) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(at))); } catch (ActivityNotFoundException e) { tell("Open this page: " + at); }
+    }
+    /** Out of Android/data, where only Shizuku can read (Helper.java). */
+    private void automatic() {
+        if (busy) return;
+        int state = Helper.state(this);
+        if (state == Helper.READY) { how(); return; }
+        if (state == Helper.ASKS) {
+            try {
+                Helper.ask(new Helper.Answer() { @Override public void allowed(final boolean yes) { runOnUiThread(new Runnable() { @Override public void run() {
+                    if (isFinishing()) return;
+                    if (yes) how(); else tell("Lightkeeper may not use Shizuku yet. Open Shizuku, tap \"Authorized applications\", and switch Lightkeeper on.");
+                } }); } });
+            } catch (IOException e) { tell(e.getMessage()); }
+            return;
+        }
+        final boolean there = state == Helper.STOPPED;
+        new android.app.AlertDialog.Builder(this).setTitle(there ? "Start Shizuku first" : "One free app is needed")
+            .setMessage((there ? "" : "Android locks the game's folder for every app. The free app Shizuku can open it, without a PC and without root.\n\n1. Install Shizuku.\n\n") +
+                (there ? "1. " : "2. ") + "Switch on Wi-Fi. In the phone's settings, switch on the developer options (tap the build number 7 times), and in them Wireless debugging.\n\n" +
+                (there ? "2. " : "3. ") + "In Shizuku, tap Pairing. In Wireless debugging, tap \"Pair device with pairing code\", and type that code into Shizuku's notification.\n\n" +
+                (there ? "3. " : "4. ") + "In Shizuku, tap Start. Then come back here and press the button again.\n\nIt is only needed this once. You can switch Wireless debugging off afterwards.")
+            .setNegativeButton("Cancel", null).setPositiveButton(there ? "Open Shizuku" : "Get Shizuku", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
+                Intent i = there ? getPackageManager().getLaunchIntentForPackage(Helper.APP) : null;
+                if (i != null) startActivity(i); else look("https://shizuku.rikka.app/download/");
+            } }).show();
+    }
+    private void how() {
+        new android.app.AlertDialog.Builder(this).setTitle("Get the game's files").setMessage("Copy: the game itself stays as it is. It needs as much space again as the game's files, about 20 GB.\n\n" +
+                "Move: needs only about 3 GB, but the files are deleted from the game itself. To play it online again, it has to download them again.")
+            .setNeutralButton("Cancel", null)
+            .setNegativeButton("Move", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { fetch(true); } })
+            .setPositiveButton("Copy", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { fetch(false); } }).show();
+    }
+    private void fetch(final boolean move) {
+        work(new Work() { @Override public void run() throws IOException, Files.Problem { files.fetch(new Helper(), move, progress()); } });
+    }
     private void choose(int what) {
         if (busy) return;
         try {
@@ -212,20 +250,23 @@ public final class Start extends Activity {
         b.show();
     }
     private void add(final File game, final boolean move, final Uri app) {
+        work(new Work() { @Override public void run() throws IOException, Files.Problem {
+            if (app == null) { files.add(game, move, progress()); return; }
+            long size = 0;
+            try (android.content.res.AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(app, "r")) { if (f != null) size = Math.max(0, f.getLength()); } catch (IOException e) { /* then without a percentage */ }
+            try (InputStream in = getContentResolver().openInputStream(app)) { if (in == null) throw new IOException("no file"); files.add(in, size, progress()); }
+        } });
+    }
+    private interface Work { void run() throws IOException, Files.Problem; }
+    private void work(final Work what) {
         if (busy) return;
         busy = true;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         show("Getting ready", "One moment", null, -1);
         new Thread() { @Override public void run() {
             String problem = null;
-            try {
-                if (app == null) files.add(game, move, progress());
-                else {
-                    long size = 0;
-                    try (android.content.res.AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(app, "r")) { if (f != null) size = Math.max(0, f.getLength()); } catch (IOException e) { /* then without a percentage */ }
-                    try (InputStream in = getContentResolver().openInputStream(app)) { if (in == null) throw new IOException("no file"); files.add(in, size, progress()); }
-                }
-            } catch (Files.Problem e) { problem = e.getMessage(); }
+            try { what.run(); }
+            catch (Files.Problem e) { problem = e.getMessage(); }
             catch (IOException | RuntimeException e) { problem = "That did not work: " + e.getMessage(); }
             final String p = problem;
             runOnUiThread(new Runnable() { @Override public void run() { busy = false; prepare(); if (p != null && !isFinishing()) tell(p); } });
@@ -237,7 +278,7 @@ public final class Start extends Activity {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             ready = problem == null;
             boolean first = ready && files.untaken();
-            show(ready ? t : missing != null ? "Add your game" : "Not ready yet", !ready ? problem : again != null ? again : s, first ? "Set up" : ready ? "Play" : missing == null ? "Check again" : missing.app ? "Choose the game's APK" : "Choose the game's folder", -2);
+            show(ready ? t : missing != null ? "Add your game" : "Not ready yet", !ready ? problem : again != null ? again : s, first ? "Set up" : ready ? "Play" : missing == null ? "Check again" : missing.app ? "Choose the game's APK" : "Get the files automatically", -2);
             again = null;
             if (missing != null && !missing.app) other.setVisibility(View.VISIBLE);
         } });

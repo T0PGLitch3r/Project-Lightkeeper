@@ -13,6 +13,9 @@ final class Files {
     static class Problem extends Exception { Problem(String s) { super(s); } }
     /** Something that the player has to add first: the game's folder, or its app. */
     static final class Missing extends Problem { final boolean app; Missing(boolean app, String s) { super(s); this.app = app; } }
+    /** Something that can run a command where this app itself may not look (Helper.java). */
+    interface Source { Command run(String... command) throws IOException; }
+    interface Command extends Closeable { InputStream from(); InputStream wrong(); }
     static final String GAME = "com.netease.g108na";
     static final String[] LIBS = { "libGame.so", "libNgSocialNet.so" };
 
@@ -165,8 +168,9 @@ final class Files {
     }
     /** Without a PC: the game's folder and its app are all there is. */
     private void raw(Progress p) throws IOException, Problem {
+        if (unfinished().exists()) throw new Missing(false, "Not all of the game's files are here yet. Do it once more: it goes on where it stopped.");
         File from = find(base);
-        if (from == null) throw new Missing(false, "Choose the folder " + GAME + " of your own copy of the game. The game must have downloaded everything first.");
+        if (from == null) throw new Missing(false, "Lightkeeper needs the files of your own copy of Destiny: Rising. The game must have downloaded everything first.");
         if (!from.equals(game)) {
             if (game.exists() && !game.renameTo(new File(base, "files before " + System.currentTimeMillis() / 1000)) || !from.renameTo(game)) throw new Problem(from + " could not be moved to " + game);
         }
@@ -186,6 +190,94 @@ final class Files {
         try (FileWriter w = new FileWriter(new File(srv, "runtime/game.txt"))) { w.write(game.getPath()); }
     }
 
+    // ---- straight out of Android/data ----
+    private static final String LIST = "am force-stop " + GAME + " >/dev/null 2>&1; cd \"$1\" || exit 1; find . -type f -exec stat -c '%s %n' {} +; echo LKend";
+    // Each file as "LK size" and its bytes. Everything goes in as arguments: what is written to a command of Shizuku can stay in its buffer
+    private static final String GIVE = "cd \"$1\" || exit 1; shift; for f; do if [ -r \"$f\" ]; then printf 'LK%s\\n' \"$(stat -c %s \"$f\")\"; cat \"$f\"; else printf 'LK-1\\n'; fi; done",
+        DROP = "cd \"$1\" || exit 1; rm -f \"$2\"; echo LKend";
+    private static final long BIG = 100L << 20;
+    private static String line(InputStream in) throws IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        for (int c; (c = in.read()) != '\n'; ) { if (c < 0) return b.size() > 0 ? b.toString("UTF-8") : null; b.write(c); }
+        return b.toString("UTF-8");
+    }
+    /** So many bytes of a stream that goes on after them. */
+    private static final class Piece extends FilterInputStream {
+        private long left;
+        Piece(InputStream in, long n) { super(in); left = n; }
+        @Override public int read() throws IOException { byte[] b = new byte[1]; return read(b, 0, 1) < 1 ? -1 : b[0] & 255; }
+        @Override public int read(byte[] b, int at, int n) throws IOException {
+            if (left <= 0) return -1;
+            int k = in.read(b, at, (int) Math.min(n, left));
+            if (k > 0) left -= k;
+            return k;
+        }
+        @Override public void close() { /* the next file comes out of the same stream */ }
+    }
+    /** Where the game keeps what it has downloaded. */
+    static File original() { return new File(Environment.getExternalStorageDirectory(), "Android/data/" + GAME + "/files"); }
+    /**
+     * All of the game's files, with the help of somebody who may read them. What is there already is not read again, so it goes on after an interruption.
+     * move: each big package is deleted there as soon as it is here, so that it never takes the space twice.
+     */
+    void fetch(Source by, boolean move, Progress p) throws IOException, Problem {
+        String from = original().getPath();
+        Map<String, Long> list = new LinkedHashMap<>();
+        boolean whole = false;
+        try (Command c = by.run("sh", "-c", LIST, "sh", from)) {
+            InputStream in = new BufferedInputStream(c.from(), 1 << 16);
+            for (String s; (s = line(in)) != null; ) {
+                if (s.equals("LKend")) { whole = true; break; }
+                int i = s.indexOf(" ./");
+                if (i > 0 && !s.contains("/LocalData/Log/") && !s.contains("..")) list.put(s.substring(i + 3), Long.parseLong(s.substring(0, i)));
+            }
+            String wrong = whole ? null : line(c.wrong());
+            if (wrong != null && wrong.contains("ermission")) throw new Problem("This phone does not let Shizuku read the game's folder either. Move the folder to Download yourself, and choose it here.");
+            if (!whole) throw new Problem("There are no files of the game in Android/data. Is Destiny: Rising installed, and has it downloaded everything?");
+        }
+        boolean unfinished = unfinished().exists(), packs = false;
+        for (String n : list.keySet()) packs |= n.startsWith(PATCH + "/") && n.endsWith(".mpk");
+        if (!packs && !(unfinished && packs(game).length > 0)) throw new Problem("The game has not downloaded its files yet. Start it once, let it download everything, and try again.");
+        long all = 0, most = 0;
+        List<String> todo = new ArrayList<>(), gone = new ArrayList<>();
+        for (Map.Entry<String, Long> e : list.entrySet()) {
+            File to = new File(game, e.getKey());
+            boolean here = to.exists() && to.length() == e.getValue();
+            if (!here) { todo.add(e.getKey()); all += e.getValue(); most = Math.max(most, e.getValue()); }
+            else if (unfinished && move && e.getValue() >= BIG) gone.add(e.getKey());
+        }
+        room(move ? Math.min(all, most + (200L << 20)) : all);
+        base.mkdirs();
+        try (FileWriter w = new FileWriter(unfinished())) { w.write("1"); }
+        long[] done = { 0 };
+        for (String n : gone) drop(by, from, n);
+        for (int at = 0; at < todo.size(); ) {  // the big ones one by one, the many small ones together
+            List<String> now = new ArrayList<>(Arrays.asList("sh", "-c", GIVE, "sh", from));
+            int first = at;
+            do now.add(todo.get(at++)); while (at < todo.size() && at - first < 200 && list.get(todo.get(at)) < BIG && list.get(todo.get(at - 1)) < BIG);
+            try (Command c = by.run(now.toArray(new String[0]))) {
+                InputStream in = new BufferedInputStream(c.from(), 1 << 18);
+                for (String n : todo.subList(first, at)) {
+                    String said = line(in);
+                    if (said == null || !said.startsWith("LK")) throw new IOException("Shizuku has stopped. Start it again; it goes on where it was");
+                    long size = Long.parseLong(said.substring(2).trim());
+                    if (size != list.get(n)) throw new Problem(size < 0 ? n + " could not be read. Try it again." : "The game is changing its files. Close it, and try again.");
+                    copy(new Piece(in, size), new File(game, n), size, "Getting the game's files", done, all, p);
+                }
+            }
+            String n = todo.get(first);
+            if (!move || list.get(n) < BIG) continue;
+            try (RandomAccessFile f = new RandomAccessFile(new File(game, n), "rw")) { f.getFD().sync(); }  // really there, before the other one goes
+            drop(by, from, n);
+        }
+        new File(home, "index.txt").delete();
+        if (!unfinished().delete()) throw new IOException(unfinished() + " cannot be deleted");
+    }
+    private static void drop(Source by, String from, String name) throws IOException {
+        try (Command c = by.run("sh", "-c", DROP, "sh", from, name)) { line(c.from()); }
+    }
+    private File unfinished() { return new File(base, "unfinished"); }
+
     /** The game's folder from another place on the phone. Moving takes no space and no time; copying goes on where it was interrupted. */
     void add(File from, boolean move, Progress p) throws IOException, Problem {
         base.mkdirs();
@@ -198,10 +290,12 @@ final class Files {
             long all = 0;
             for (Iterator<File> it = l.iterator(); it.hasNext(); ) { File f = it.next(), to = new File(game, f.getPath().substring(from.getPath().length() + 1)); if (to.exists() && to.length() == f.length()) it.remove(); else all += f.length(); }
             room(all);
+            try (FileWriter w = new FileWriter(unfinished())) { w.write("1"); }
             long[] done = { 0 };
             for (File f : l) try (InputStream in = new FileInputStream(f)) { copy(in, new File(game, f.getPath().substring(from.getPath().length() + 1)), f.length(), "Copying the game's files", done, all, p); }
         }
         new File(home, "index.txt").delete();
+        unfinished().delete();
     }
     private static void tree(File d, List<File> to) {
         File[] in = d.listFiles();
