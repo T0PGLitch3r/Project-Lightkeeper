@@ -33,9 +33,10 @@ Your own emotes stay in `Lightkeeper/emotes`.
 
 ## A backup, for a new phone or if the game is gone
 
-**Back up to Google Drive** on the first page hands your game's files, the parts of its app that are needed and your save to the Google Drive app, which uploads them to your own account.
-Lightkeeper itself does not sign in anywhere. The backup is in parts of 1 GB; if the phone has little space, send a few at a time. A free Google account may be too small for a whole
-game. Look in Drive if all parts are there before you delete anything, and do not share them: it is your own copy of the game.
+**Back up to Google Drive** on the first page writes your game's files, the parts of its app that are needed and your save to your own Google Drive. Lightkeeper itself does not sign in
+anywhere: Android asks where to save, and you choose Drive and a folder there. A big game is split into up to six parts, and it asks once for each. After that it runs in the background with a bar
+in the notifications, and says when it is done. Google Drive uploads the parts by itself; until then it keeps a copy of them on the phone, so with little space it takes several goes.
+A free Google account may be too small for a whole game. Look in Drive if all parts are there before you delete anything, and do not share them: it is your own copy of the game.
 
 To get it back, on this phone or a new one: install Lightkeeper, press **Restore a backup**, open Google Drive in the file chooser and mark all the parts. They can come in any order and in several
 goes; the app says which ones are missing. Destiny: Rising does not have to be installed. Then press **Set up**, as the first time.

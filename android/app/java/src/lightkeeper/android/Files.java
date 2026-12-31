@@ -343,7 +343,7 @@ final class Files {
     }
 
     // ---- the backup (Backup.java) ----
-    private File list() { return Backups.place(context); }
+    private File list() { return new File(home, "backup/list.txt"); }
     private String key() {
         StringBuilder s = new StringBuilder(version());
         for (File f : apps()) s.append(' ').append(f.getPath()).append(' ').append(f.length());

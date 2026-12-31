@@ -5,15 +5,16 @@ import java.util.*;
 import java.util.zip.CRC32;
 
 /**
- * A backup of the player's own game: its files, the parts of its app that are needed, and the save. It is one long row of files, cut into parts of 1 GB.
- * No part is ever written to the phone: Backups.java makes it while another app (Google Drive) reads it, out of the files where they are. Only small files,
- * which the game changes, are copied first.
+ * A backup of the player's own game: its files, the parts of its app that are needed, and the save. It is one long row of files, cut into at most six
+ * parts. No part is ever a file on the phone: Copier.java writes it to where the player wants it (Google Drive), out of the files where they are. Only
+ * small files, which the game changes, are copied first.
  *
  * A part is text, then bytes: "LKBACKUP1", the backup's id, "part of start length checksum", the number of files, "size name" for each, and then
  * its piece of the row. So any part can be restored first, and what is missing is known.
  */
 final class Backup {
-    static long PART = 1L << 30;  // not final: the test has smaller ones
+    static long LEAST = 1L << 30;  // the size of a part: this, or twice, four times, ... as much. Not final: the test has smaller ones
+    static final int MOST = 6;  // parts: the player is asked for a place for each
     private static final String MAGIC = "LKBACKUP1";
     static final class Entry {
         final String name; final long size, start; final File from;
@@ -23,13 +24,14 @@ final class Backup {
     String id, key;
     long all;
     long[] sums;
+    private long size() { long n = LEAST; while (n * MOST < all) n *= 2; return n; }
 
     void add(String name, File from) { long n = from.length(); list.add(new Entry(name, n, all, from)); all += n; }
-    int parts() { return (int) Math.max(1, (all + PART - 1) / PART); }
-    private long length(int part) { return Math.min(PART, all - (part - 1) * PART); }
+    int parts() { return (int) Math.max(1, (all + size() - 1) / size()); }
+    long length(int part) { return Math.min(size(), all - (part - 1) * size()); }
     String name(int part) { return String.format(Locale.US, "Lightkeeper backup %s part %02d of %02d.lkbackup", id, part, parts()); }
     byte[] head(int part) {
-        StringBuilder s = new StringBuilder(MAGIC).append('\n').append(id).append('\n').append(part).append(' ').append(parts()).append(' ').append((part - 1) * PART).append(' ').append(length(part))
+        StringBuilder s = new StringBuilder(MAGIC).append('\n').append(id).append('\n').append(part).append(' ').append(parts()).append(' ').append((part - 1) * size()).append(' ').append(length(part))
             .append(' ').append(sums[part - 1]).append('\n').append(list.size()).append('\n');
         for (Entry e : list) s.append(e.size).append(' ').append(e.name).append('\n');
         try { return s.toString().getBytes("UTF-8"); } catch (UnsupportedEncodingException e) { throw new IllegalStateException(e); }
@@ -41,7 +43,7 @@ final class Backup {
         private final long start, length;
         private int at;  // the entry that is open
         private RandomAccessFile file;
-        Reader(int part, boolean whole) { head = whole ? head(part) : new byte[0]; start = (part - 1) * PART; length = length(part); }
+        Reader(int part, boolean whole) { head = whole ? head(part) : new byte[0]; start = (part - 1) * Backup.this.size(); length = length(part); }
         long size() { return head.length + length; }
         synchronized int read(long off, byte[] b, int n) throws IOException {
             int done = 0;
@@ -68,6 +70,14 @@ final class Backup {
             return done;
         }
         @Override public synchronized void close() throws IOException { if (file != null) file.close(); file = null; }
+    }
+
+    /** Writes a whole part. */
+    void write(int part, OutputStream to, Files.Progress p, String what) throws IOException {
+        byte[] b = new byte[1 << 20];
+        try (Reader r = new Reader(part, true)) {
+            for (long at = 0, n = r.size(); at < n; ) { int k = r.read(at, b, b.length); to.write(b, 0, k); at += k; p.at(what, at, n); }
+        }
     }
 
     /** The checksums of all parts: read once before anything is sent. */

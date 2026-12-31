@@ -7,8 +7,7 @@ set -e; OUT=$(realpath -m "$1"); . "$(dirname "$0")/../env.sh"; J=${ANDROID_JAR:
 W=$(mktemp -d); cd $AND/app
 $AND/app/native/build.sh $WORK/so 2>&1 | grep -E "error" && exit 1
 mkdir -p $W/classes $W/assets $W/srv/runtime $W/apk
-mkdir -p $W/stubs; javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/stubs $(find java/stubs -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning|Picked)" || true  # classes of newer versions of Android, not for the app itself
-javac -nowarn -source 8 -target 8 -bootclasspath $J:$W/stubs -d $W/classes $(find java/src -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning)" || true
+javac -nowarn -source 8 -target 8 -bootclasspath $J -d $W/classes $(find java/src -name '*.java') 2>&1 | grep -vE "^(Note|warning|[0-9]+ warning)" || true
 dalvik-exchange --dex --min-sdk-version=26 --output=$W/apk/classes.dex $W/classes
 cp $WORK/srv/python.zip $W/assets/
 cp server/{phone,pages,take}.py server/{settings,graphics,taker,wanted}.json $W/srv/; gunzip -c $ROOT/tools/cpython311.json.gz > $W/srv/cpython311.json; cp server/settings.json $W/assets/; rsync -a --exclude __pycache__ $ROOT/server $W/srv/
@@ -24,7 +23,9 @@ cp $ROOT/LICENSE $ROOT/NOTICE.md $W/srv/
 aapt package -f -M java/AndroidManifest.xml -S ${LK_RES:-java/res} -A $W/assets -I $J -F $W/a.apk
 # "density" among the configuration changes: this aapt is older than the word
 (cd $W; unzip -q -o a.apk AndroidManifest.xml; python3 -c "
-b = open('AndroidManifest.xml', 'rb').read(); o, n = (0x40002fff).to_bytes(4, 'little'), (0x40003fff).to_bytes(4, 'little'); assert b.count(o) >= 2; open('AndroidManifest.xml', 'wb').write(b.replace(o, n))"; zip -q a.apk AndroidManifest.xml)
+b = open('AndroidManifest.xml', 'rb').read(); o, n = (0x40002fff).to_bytes(4, 'little'), (0x40003fff).to_bytes(4, 'little'); assert b.count(o) >= 2; b = b.replace(o, n)
+# ... and than foregroundServiceType: it stands there as initOrder, which nothing else here has
+o, n = (0x0101001a).to_bytes(4, 'little'), (0x01010599).to_bytes(4, 'little'); assert b.count(o) == 1; open('AndroidManifest.xml', 'wb').write(b.replace(o, n))"; zip -q a.apk AndroidManifest.xml)
 for p in arm64:arm64-v8a x86_64:x86_64; do
   mkdir -p $W/apk/lib/${p##*:}; cp $WORK/so/${p%%:*}/liblightkeeper.so $WORK/srv/${p%%:*}/liblkserver.so $W/apk/lib/${p##*:}/
   $LLVM/llvm-strip --strip-debug $W/apk/lib/${p##*:}/liblightkeeper.so
