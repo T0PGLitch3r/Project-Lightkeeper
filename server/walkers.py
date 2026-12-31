@@ -46,6 +46,7 @@ GUIDES = {
     (20822, 43): ("Efrideet_Quest01_RSR", "萨拉丁", ["[AI路径]12前往弹射点"]),
 }
 STAYS = 20.0  # seconds that somebody stays who is not known as a character of the quests
+AROUND = 25.0  # metres, if the step does not say it, as in steps.py
 
 
 def ways(things):
@@ -212,7 +213,7 @@ class Pursuit(steps.Step):
         if not self.walker or self.there:
             return []
         moved = self.walker.tick(player, step)
-        if not self.walker.points or math.dist(player, self.end) <= (self.param.get("guideCircleRadius") or AGAIN):
+        if not self.walker.points or math.dist(player, self.end) <= (self.param.get("guideCircleRadius") or AROUND):
             self.there = True
             self.later(0.1, self.done)
         return moved
