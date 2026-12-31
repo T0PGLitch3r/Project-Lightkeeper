@@ -23,7 +23,7 @@ Put your files straight into the `emotes` folder, not into a folder inside it:
 | Version | Where the folder is |
 |---|---|
 | Windows | `emotes`, next to `lightkeeper.exe` |
-| Android | `Lightkeeper/emotes` in the phone's internal storage |
+| Android | From v2.3 on: in the app, open **Mods**, press **Add emotes (.bin)** and choose the files. Or copy them to `Lightkeeper/emotes` in the phone's internal storage |
 | PS5 | `/data/playden-import/Lightkeeper/emotes` |
 
 It takes:

@@ -17,7 +17,7 @@ public final class Start extends Activity {
     private static final int CARD = 0xFF141E30, TEXT = 0xFFE8EEF7, SOFT = 0xFF9FB0C8, GOLD = 0xFFE9C46A;
     private TextView title, text;
     private ProgressBar bar;
-    private static final int MOD = 3, FOLDER = 4, APP = 5, PARTS = 6, SAVE = 7;
+    private static final int MOD = 3, FOLDER = 4, APP = 5, PARTS = 6, SAVE = 7, EMOTES = 8;
     private Button main, real, other, safe, log;
     private TextView copying;  // what Copier.java does meanwhile
     private ProgressBar far;
@@ -79,6 +79,8 @@ public final class Start extends Activity {
         s.addView(l);
         mods = new Pages(this, files, Pages.MODS, new Pages.Adder() { @Override public void mod(String what) {
             if (what.equals(Pages.ADD)) { ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), MOD); return; }
+            if (what.equals(Pages.EMOTE)) { ask(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), EMOTES); return; }
+            if (what.startsWith(Pages.DROP)) { drop(new File(Emotes.folder(), what.substring(Pages.DROP.length()))); return; }
             final String id = what.substring(Pages.REMOVE.length());
             boolean menu = id.equals("menu");
             new android.app.AlertDialog.Builder(Start.this).setTitle(menu ? "Remove the mod menu?" : "Remove the custom emotes?")
@@ -554,10 +556,63 @@ public final class Start extends Activity {
         if (what == SAVE) place(result, data);
         if (what == PARTS && result == RESULT_OK && data != null) parts(data);
         if (what == APP && result == RESULT_OK && data != null && data.getData() != null) add(null, false, data.getData());
+        if (what == EMOTES && result == RESULT_OK && data != null) {
+            java.util.ArrayList<Uri> l = new java.util.ArrayList<>();
+            ClipData c = data.getClipData();
+            for (int i = 0; c != null && i < c.getItemCount(); i++) l.add(c.getItemAt(i).getUri());
+            if (l.isEmpty() && data.getData() != null) l.add(data.getData());
+            if (!l.isEmpty()) emotes(l);
+        }
         if (what == MOD && result == RESULT_OK && data != null && data.getData() != null) change(data.getData(), null);
+    }
+    /** Files with emotes. The game may be running: it finds them by itself. */
+    private void emotes(final java.util.List<Uri> from) {
+        if (busy) { tell("Lightkeeper is still getting ready. Try again in a moment."); return; }
+        busy = true;
+        final boolean was = ready;
+        show("Adding emotes", "One moment", null, -1);
+        Toast.makeText(this, "Adding emotes", Toast.LENGTH_SHORT).show();  // the bar is on the first page
+        new Thread() { @Override public void run() {
+            StringBuilder said = new StringBuilder();
+            boolean added = false;
+            for (Uri u : from) {
+                String s;
+                long size = 0;
+                try (android.content.res.AssetFileDescriptor f = getContentResolver().openAssetFileDescriptor(u, "r")) { if (f != null) size = Math.max(0, f.getLength()); } catch (IOException | RuntimeException e) { /* then without a percentage */ }
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    if (in == null) throw new IOException("no file");
+                    s = Emotes.add(in, name(u), size, progress());
+                    added = true;
+                } catch (Mod.Wrong e) { s = e.getMessage(); }
+                catch (IOException | RuntimeException e) { s = name(u) + " could not be added: " + e.getMessage(); }
+                said.append(said.length() > 0 ? "\n" : "").append(s);
+            }
+            if (added) said.append(Mod.of(files, "emotes").there() == null ? "\n\nThey need the mod Custom emotes, too: press Add mod and choose Lightkeeper-custom-emotes.zip."
+                : "\n\nIn the game, open Appearance, the emotes, and there Custom.");
+            final String s = said.toString();
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                busy = false;
+                if (was) done(null, "Ready to play", "Press Play to go on."); else prepare();
+                mods.show();
+                tell(s);
+            } });
+        } }.start();
+    }
+    private void drop(final File f) {
+        new android.app.AlertDialog.Builder(this).setTitle("Remove " + f.getName() + "?").setMessage("Its emotes are gone from the game, and the file from the folder Lightkeeper/emotes.")
+            .setNegativeButton("Cancel", null).setPositiveButton("Remove", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) {
+                if (!f.delete() && f.exists()) tell(f.getName() + " cannot be deleted.");
+                mods.show();
+            } }).show();
+    }
+    /** Emotes chosen with Add mod are taken as well. */
+    private boolean emote(Uri u) {
+        try (InputStream in = getContentResolver().openInputStream(u)) { return in != null && Emotes.kind(new BufferedInputStream(in)) != null; } catch (IOException | RuntimeException e) { return false; }
     }
     /** Adds the one at this place; null: takes away the one with this id. */
     private void change(final Uri from, final String id) {
+        if (from != null && emote(from)) { emotes(java.util.Collections.singletonList(from)); return; }
         if (busy) { tell("Lightkeeper is still getting ready. Try again in a moment."); return; }
         busy = true;
         unbind();  // a server that runs goes on with what it has

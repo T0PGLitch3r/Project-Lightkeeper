@@ -12,8 +12,8 @@ import org.json.*;
  * something in the menu there. So there is nothing to save, and nothing here needs the game's files to be ready.
  */
 final class Pages implements MenuView.Player {
-    static final String MODS = "mods", GRAPHICS = "graphics", ADD = "mod_add", REMOVE = "mod_remove_", CLOUD = "cloud_choose";
-    /** Adds a mod, or takes away the one whose id is behind REMOVE; CLOUD: asks where backups go. */
+    static final String MODS = "mods", GRAPHICS = "graphics", ADD = "mod_add", REMOVE = "mod_remove_", CLOUD = "cloud_choose", EMOTE = "emote_add", DROP = "emote_drop_";
+    /** Adds a mod, or takes away the one whose id is behind REMOVE; EMOTE and DROP: the same for a file with emotes, which is known by its name; CLOUD: asks where backups go. */
     interface Adder { void mod(String what); }
     final MenuView view;
     private final String name;
@@ -58,7 +58,7 @@ final class Pages implements MenuView.Player {
                 if (it != null) {
                     menu |= !emotes;
                     there.append("info|mod_").append(one[0]).append('|').append(it.optString("name")).append('|').append(it.optString("version"))
-                        .append(emotes ? "\nnote|In the game: Appearance, the emotes, Custom. Your own .bvh and .bin files go into the folder Lightkeeper/emotes.\n" : "\n")
+                        .append(emotes ? "\nnote|In the game: Appearance, the emotes, Custom. Your own ones are below.\n" : "\n")
                         .append("button|" + REMOVE).append(one[0]).append(emotes ? "|Remove the custom emotes|\n" : "|Remove the mod menu|\n");
                 } else missing.append(emotes ? "note|Custom emotes: Lightkeeper-custom-emotes.zip. New emotes for the quick emote wheel, and your own ones.\n"
                     : "note|Mod menu: Lightkeeper-mod-menu.zip. The gold star in the game, with the cheats and all else.\n");
@@ -67,6 +67,10 @@ final class Pages implements MenuView.Player {
             if (missing.length() > 0) s.append(there.length() > 0 ? "head|You can add\n" : "head|No mods yet\n").append(missing)
                 .append("note|Download the file to this phone, press Add mod and choose it. Leave it zipped.\n");
             s.append("button|" + ADD + "|Add mod|\n");
+            s.append("head|Your emotes\n");
+            for (File f : Emotes.all()) s.append("info|emote_file|").append(f.getName()).append('|').append(Emotes.size(f)).append("\nbutton|" + DROP).append(f.getName()).append("|Remove ").append(f.getName()).append("|\n");
+            if (new Mod(files, Mod.ALL[1]).there() == null) s.append("note|They only work together with the mod Custom emotes: add Lightkeeper-custom-emotes.zip, too.\n");
+            s.append("note|A .bin pack, such as emotes.bin, or .bvh files.\nbutton|" + EMOTE + "|Add emotes (.bin)|\n");
         } else {
             s.append("head|Backup\ninfo|cloud|Upload provider|").append(Cloud.now(files.context).name).append("\nbutton|" + CLOUD + "|Change the upload provider|\n")
                 .append("note|Where \"Back up\" on the first page sends your game's files. Restoring works with a backup from any of them.\n");
@@ -92,7 +96,7 @@ final class Pages implements MenuView.Player {
 
     // ---- the player ----
     @Override public void tell(String id, String v) {
-        if (id.equals(ADD) || id.startsWith(REMOVE) || id.equals(CLOUD)) { adder.mod(id); return; }
+        if (id.equals(ADD) || id.startsWith(REMOVE) || id.equals(CLOUD) || id.equals(EMOTE) || id.startsWith(DROP)) { adder.mod(id); return; }
         try {
             boolean all = v.equals("press");  // the only button of each page: everything as it was
             for (int i = 0; i < rows.length(); i++) {

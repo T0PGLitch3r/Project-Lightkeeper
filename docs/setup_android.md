@@ -29,7 +29,7 @@ There are no game files in Lightkeeper, and nobody else's copy should be used.
 
 Lightkeeper keeps the game's files in `Android/obb/lightkeeper.android`, where no other app can get at them. **Android deletes that folder when you remove Lightkeeper**, so
 update the app by installing the new one over it. You can also put the folder and the APK into a folder `Lightkeeper` next to `Download` yourself: the app moves them from there.
-Your own emotes stay in `Lightkeeper/emotes`.
+Your own emotes stay in `Lightkeeper/emotes`. **Mods**, **Add emotes (.bin)** puts them there.
 
 ## A backup, for a new phone or if the game is gone
 
